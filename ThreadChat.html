@@ -484,6 +484,60 @@
       gap: 8px;
     }
 
+    .attachment-preview-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .attachment-preview-list[hidden] {
+      display: none;
+    }
+
+    .attachment-preview-item {
+      position: relative;
+      width: 64px;
+      height: 64px;
+    }
+
+    .attachment-preview-item img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .attachment-remove-btn {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 50%;
+      background: var(--panel);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .post-attachments {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .post-attachment-image {
+      display: block;
+      max-width: min(100%, 400px);
+      max-height: 360px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      object-fit: contain;
+    }
     /* Posts & Threads */
     .feed {
       display: flex;
@@ -605,6 +659,38 @@
       cursor: text;
       user-select: text;
       -webkit-user-select: text;
+    }
+
+    .markdown-table-wrap {
+      max-width: 100%;
+      margin: 10px 0;
+      overflow-x: auto;
+    }
+
+    .markdown-table {
+      width: max-content;
+      min-width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .markdown-table th,
+    .markdown-table td {
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    .markdown-table th {
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text);
+      font-weight: 700;
+    }
+
+    .markdown-table tbody tr:nth-child(even) {
+      background: rgba(255, 255, 255, 0.025);
     }
 
     .post-content pre {
@@ -1203,9 +1289,13 @@
         <div class="avatar avatar-user">You</div>
         <div class="composer-body">
           <textarea id="rootInput" placeholder="Start a new thread..."></textarea>
+          <div id="rootAttachmentPreview" class="attachment-preview-list" hidden></div>
           <div class="composer-footer">
             <span id="rootHint" class="hint">New root thread (no prior context)</span>
-            <button id="rootPostBtn" class="btn btn-primary btn-sm" type="button">Post</button>
+            <div class="row">
+              <button class="action-btn attach-image-btn" type="button" aria-label="Attach image" title="Attach image">📎 Attach</button>
+              <button id="rootPostBtn" class="btn btn-primary btn-sm" type="button">Post</button>
+            </div>
           </div>
         </div>
       </section>
@@ -1284,6 +1374,76 @@
       const INLINE_CODE_RE = new RegExp(BT + '([^' + BT + '\\n]+)' + BT, 'g');
 
       const memoryStorage = {};
+      const rootAttachments = [];
+      const replyDraftAttachments = new Map();
+
+      function renderAttachmentPreviews(container, attachments) {
+        container.innerHTML = '';
+        container.hidden = attachments.length === 0;
+        attachments.forEach((attachment, index) => {
+          const item = document.createElement('div');
+          item.className = 'attachment-preview-item';
+
+          const image = document.createElement('img');
+          image.src = attachment.dataUrl;
+          image.alt = 'Attached image preview';
+
+          const removeButton = document.createElement('button');
+          removeButton.className = 'attachment-remove-btn';
+          removeButton.type = 'button';
+          removeButton.setAttribute('aria-label', 'Remove image attachment');
+          removeButton.textContent = '×';
+          removeButton.addEventListener('click', () => {
+            attachments.splice(index, 1);
+            renderAttachmentPreviews(container, attachments);
+          });
+
+          item.append(image, removeButton);
+          container.appendChild(item);
+        });
+      }
+
+      function openImagePicker(textarea, attachments, previewContainer) {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'image/*';
+
+        input.addEventListener('change', function(e) {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          if (!file.type || !file.type.startsWith('image/')) {
+            showGlobalError('Please choose an image file.');
+            return;
+          }
+
+          const reader = new FileReader();
+          reader.onload = function(e) {
+            const dataUrl = e.target.result;
+            if (typeof dataUrl !== 'string') {
+              showGlobalError('Could not read the selected image.');
+              return;
+            }
+            attachments.push({ dataUrl, mimeType: file.type });
+            renderAttachmentPreviews(previewContainer, attachments);
+            textarea.focus();
+          };
+
+          reader.onerror = function() {
+            showGlobalError('Could not read the selected image.');
+          };
+          reader.readAsDataURL(file);
+        });
+
+        input.click();
+      }
+
+      const rootImageUploadBtn = document.querySelector('#rootComposer .attach-image-btn');
+      const composerTextarea = document.getElementById('rootInput');
+      if (rootImageUploadBtn && composerTextarea) {
+        rootImageUploadBtn.addEventListener('click', () => {
+          openImagePicker(composerTextarea, rootAttachments, el.rootAttachmentPreview);
+        });
+      }
       let storageBlocked = false;
       const safeStorage = {
         get(key) {
@@ -1359,7 +1519,9 @@
                 node.rawParts.length > 0;
               const parts = canReuseRaw
                 ? JSON.parse(JSON.stringify(node.rawParts))
-                : [{ text: node.text }];
+                : role === 'user'
+                  ? buildGeminiParts(node.text, node.attachments)
+                  : [{ text: node.text }];
 
               const prev = contents[contents.length - 1];
               if (prev && prev.role === role) prev.parts.push(...parts);
@@ -1533,14 +1695,93 @@
         }
         for (const node of ancestors) {
           const role = node.author === 'user' ? 'user' : 'assistant';
+          const content = buildOpenAIContent(node.text, node.attachments);
           const prev = messages[messages.length - 1];
           if (prev && prev.role === role) {
-            prev.content += '\n\n' + node.text;
+            if (typeof prev.content === 'string' && typeof content === 'string') {
+              prev.content += '\n\n' + content;
+            } else {
+              if (typeof prev.content === 'string') {
+                prev.content = [{ type: 'text', text: prev.content }];
+              }
+              if (typeof content === 'string') {
+                prev.content.push({ type: 'text', text: '\n\n' + content });
+              } else {
+                prev.content.push({ type: 'text', text: '\n\n' }, ...content);
+              }
+            }
           } else {
-            messages.push({ role, content: node.text });
+            messages.push({ role, content });
           }
         }
         return messages;
+      }
+
+      function parseUploadedImages(text) {
+        const parts = [];
+        const imagePattern = /!\[([^\]]*)\]\((data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+))\)/gi;
+        let lastIndex = 0;
+        let match;
+
+        while ((match = imagePattern.exec(text)) !== null) {
+          if (match.index > lastIndex) {
+            parts.push({ text: text.slice(lastIndex, match.index) });
+          }
+          if (match[1].trim()) {
+            parts.push({ text: `Image: ${match[1].trim()}` });
+          }
+          parts.push({
+            dataUrl: match[2],
+            mimeType: match[3].toLowerCase(),
+            data: match[4]
+          });
+          lastIndex = imagePattern.lastIndex;
+        }
+
+        if (lastIndex < text.length || parts.length === 0) {
+          parts.push({ text: text.slice(lastIndex) });
+        }
+        return parts;
+      }
+
+      function normalizeImageAttachment(attachment) {
+        if (!attachment || typeof attachment.dataUrl !== 'string') return null;
+        const match = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(attachment.dataUrl);
+        if (!match) return null;
+        return {
+          dataUrl: attachment.dataUrl,
+          mimeType: match[1].toLowerCase(),
+          data: match[2]
+        };
+      }
+
+      function getImageAttachments(attachments) {
+        return Array.isArray(attachments)
+          ? attachments.map(normalizeImageAttachment).filter(Boolean)
+          : [];
+      }
+
+      function buildGeminiParts(text, attachments) {
+        const textParts = parseUploadedImages(text).filter(part => part.dataUrl || part.text);
+        const imageParts = getImageAttachments(attachments).map(attachment => ({
+          inline_data: { mime_type: attachment.mimeType, data: attachment.data }
+        }));
+        return textParts.map(part => part.dataUrl
+          ? { inline_data: { mime_type: part.mimeType, data: part.data } }
+          : { text: part.text }).concat(imageParts);
+      }
+
+      function buildOpenAIContent(text, attachments) {
+        const parts = parseUploadedImages(text).filter(part => part.dataUrl || part.text);
+        const images = getImageAttachments(attachments);
+        if (!parts.some(part => part.dataUrl) && images.length === 0) return text;
+        return parts.map(part => part.dataUrl
+          ? { type: 'image_url', image_url: { url: part.dataUrl } }
+          : { type: 'text', text: part.text })
+          .concat(images.map(attachment => ({
+            type: 'image_url',
+            image_url: { url: attachment.dataUrl }
+          })));
       }
 
       function parseOpenAICompatResponse(data, providerName) {
@@ -1692,6 +1933,7 @@
         globalError: document.getElementById('globalError'),
         rootComposer: document.getElementById('rootComposer'),
         rootInput: document.getElementById('rootInput'),
+        rootAttachmentPreview: document.getElementById('rootAttachmentPreview'),
         rootHint: document.getElementById('rootHint'),
         rootPostBtn: document.getElementById('rootPostBtn'),
         feed: document.getElementById('feed'),
@@ -1937,9 +2179,11 @@
         });
       }
 
-      async function createPostAndReply(text, parentId = null) {
+      async function createPostAndReply(text, parentId = null, attachments = []) {
         const clean = text.trim();
-        if (!clean) return;
+        const cleanAttachments = getImageAttachments(attachments)
+          .map(attachment => ({ dataUrl: attachment.dataUrl, mimeType: attachment.mimeType }));
+        if (!clean && cleanAttachments.length === 0) return;
 
         syncApiKeyFromInput();
 
@@ -1949,6 +2193,7 @@
           author: 'user',
           text: clean,
           rawParts: [{ text: clean }],
+          attachments: cleanAttachments,
           createdAt: Date.now(),
           editedFromId: null,
           childrenIds: [],
@@ -1986,6 +2231,8 @@
           author: 'user',
           text: clean,
           rawParts: [{ text: clean }],
+          attachments: getImageAttachments(original.attachments)
+            .map(attachment => ({ dataUrl: attachment.dataUrl, mimeType: attachment.mimeType })),
           createdAt: Date.now(),
           editedFromId: original.id,
           childrenIds: [],
@@ -2208,6 +2455,8 @@
             model: typeof val.model === 'string' ? val.model : undefined,
             text,
             rawParts: Array.isArray(val.rawParts) && val.rawParts.length > 0 ? val.rawParts : null,
+            attachments: getImageAttachments(val.attachments)
+              .map(attachment => ({ dataUrl: attachment.dataUrl, mimeType: attachment.mimeType })),
             grounding: (val.grounding && typeof val.grounding === 'object') ? {
               queries: Array.isArray(val.grounding.queries) ? val.grounding.queries.filter(q => typeof q === 'string') : [],
               sources: Array.isArray(val.grounding.sources)
@@ -2346,6 +2595,78 @@
           .replace(/'/g, '&#39;');
       }
 
+      function splitMarkdownTableRow(line) {
+        const trimmed = line.trim();
+        if (!trimmed.includes('|')) return null;
+
+        const startsWithPipe = trimmed.startsWith('|');
+        const lastIndex = trimmed.length - 1;
+        const endsWithPipe = trimmed.endsWith('|') && trimmed[lastIndex - 1] !== '\\';
+        const row = trimmed.slice(startsWithPipe ? 1 : 0, endsWithPipe ? -1 : undefined);
+        const cells = [];
+        let cell = '';
+
+        for (let i = 0; i < row.length; i++) {
+          if (row[i] === '\\' && row[i + 1] === '|') {
+            cell += '|';
+            i++;
+          } else if (row[i] === '|') {
+            cells.push(cell.trim());
+            cell = '';
+          } else {
+            cell += row[i];
+          }
+        }
+        cells.push(cell.trim());
+        return cells;
+      }
+
+      function renderMarkdownTables(text) {
+        const lines = text.split('\n');
+        const output = [];
+
+        function renderRow(cells, tagName, alignments) {
+          const cellsHtml = alignments.map((alignment, index) =>
+            `<${tagName} style="text-align:${alignment}">${cells[index] || ''}</${tagName}>`
+          ).join('');
+          return `<tr>${cellsHtml}</tr>`;
+        }
+
+        for (let i = 0; i < lines.length; i++) {
+          const headers = splitMarkdownTableRow(lines[i]);
+          const separators = i + 1 < lines.length ? splitMarkdownTableRow(lines[i + 1]) : null;
+          if (!headers || !separators || headers.length !== separators.length ||
+              !separators.every(cell => /^:?-{3,}:?$/.test(cell))) {
+            output.push(lines[i]);
+            continue;
+          }
+
+          const alignments = separators.map(cell =>
+            cell.startsWith(':') && cell.endsWith(':')
+              ? 'center'
+              : cell.endsWith(':')
+                ? 'right'
+                : 'left'
+          );
+          const bodyRows = [];
+          let rowIndex = i + 2;
+          while (rowIndex < lines.length) {
+            const cells = splitMarkdownTableRow(lines[rowIndex]);
+            if (!cells) break;
+            bodyRows.push(renderRow(cells, 'td', alignments));
+            rowIndex++;
+          }
+
+          output.push(
+            `<div class="markdown-table-wrap"><table class="markdown-table"><thead>` +
+            `${renderRow(headers, 'th', alignments)}</thead><tbody>${bodyRows.join('')}</tbody></table></div>`
+          );
+          i = rowIndex - 1;
+        }
+
+        return output.join('\n');
+      }
+
       function renderMarkdown(raw) {
         const blocks = [];
         let text = String(raw).replace(FENCE_RE, (_, lang, code) => {
@@ -2367,11 +2688,21 @@
           .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
           .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
           .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-          .replace(/\n/g, '<br>');
+          .replace(/!\[([^\]]+)\]\(((?:https?:\/\/[^\s)]+)|(?:data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+))\)/gi, '<img src="$2" alt="$1" style="max-width: 300px; max-height: 300px; margin: 16px 0;" />');
+
+        text = renderMarkdownTables(text).replace(/\n/g, '<br>');
 
         text = text.replace(/\u0000INLINE_(\d+)\u0000/g, (_, i) => inlines[Number(i)]);
         text = text.replace(/\u0000BLOCK_(\d+)\u0000/g, (_, i) => blocks[Number(i)]);
         return text;
+      }
+
+      function renderImageAttachments(attachments) {
+        const images = getImageAttachments(attachments);
+        if (images.length === 0) return '';
+        return `<div class="post-attachments">${images.map(image =>
+          `<img class="post-attachment-image" src="${escapeHtml(image.dataUrl)}" alt="Attached image" />`
+        ).join('')}</div>`;
       }
 
       function renderGroundingHtml(grounding) {
@@ -2415,6 +2746,7 @@
               #${idx + 1} · ${escapeHtml(roleLabel)}
             </div>
             <div>${renderMarkdown(node.text)}</div>
+            ${renderImageAttachments(node.attachments)}
           `;
           el.contextModalBody.appendChild(item);
         });
@@ -2481,7 +2813,8 @@
                 </div>
               </div>
             ` : `
-              <div class="post-content">${renderMarkdown(post.text)}</div>
+              ${post.text ? `<div class="post-content">${renderMarkdown(post.text)}</div>` : ''}
+              ${renderImageAttachments(post.attachments)}
               ${renderGroundingHtml(post.grounding)}
             `}
             ${post.error ? `
@@ -2496,6 +2829,7 @@
                   <button class="action-btn parent-nav go-parent-btn" type="button">↑ Go to Parent</button>
                 ` : ''}
                 <button class="action-btn reply-btn" type="button">💬 Reply</button>
+                <button class="action-btn attach-image-btn" type="button" aria-label="Attach image" title="Attach image">📎 Attach</button>
                 ${!meta.isAI ? `
                   <button class="action-btn edit-btn" type="button">✏️ Edit</button>
                 ` : ''}
@@ -2591,6 +2925,20 @@
             if (box) box.focus();
           });
 
+          row.querySelector('.attach-image-btn').addEventListener('click', () => {
+            if (state.replyingToId !== post.id) {
+              state.replyingToId = post.id;
+              state.editingId = null;
+              render();
+            }
+            const box = document.getElementById(`reply-box-${post.id}`);
+            const previewContainer = document.getElementById(`reply-attachment-preview-${post.id}`);
+            const attachments = replyDraftAttachments.get(post.id);
+            if (box && previewContainer && attachments) {
+              openImagePicker(box, attachments, previewContainer);
+            }
+          });
+
           row.querySelector('.ctx-btn').addEventListener('click', () => {
             openContextModal(post.id);
           });
@@ -2621,15 +2969,22 @@
         wrapper.appendChild(row);
 
         if (state.replyingToId === post.id) {
+          let attachments = replyDraftAttachments.get(post.id);
+          if (!attachments) {
+            attachments = [];
+            replyDraftAttachments.set(post.id, attachments);
+          }
           const inline = document.createElement('div');
           inline.className = 'composer-inline';
           inline.innerHTML = `
             <div class="composer-body">
               <textarea id="reply-box-${post.id}" class="inline-reply-textarea" rows="2"
                 placeholder="Reply to ${escapeHtml(meta.name)} via ${escapeHtml(prov.label)}... (${ancestorCount} parent ${ancestorCount === 1 ? 'post' : 'posts'} in context)"></textarea>
+              <div id="reply-attachment-preview-${post.id}" class="attachment-preview-list" hidden></div>
               <div class="row" style="justify-content:space-between;margin-top:8px;flex-wrap:wrap;">
                 <span class="hint">${ancestorCount} parent ${ancestorCount === 1 ? 'post' : 'posts'} in context · ${escapeHtml(prov.label)}</span>
                 <div class="row">
+                  <button class="action-btn attach-image-btn" type="button" aria-label="Attach image" title="Attach image">📎 Attach</button>
                   <button class="btn btn-sm cancel-reply-btn" type="button">Cancel</button>
                   <button class="btn btn-primary btn-sm send-reply-btn" type="button">Reply</button>
                 </div>
@@ -2638,16 +2993,24 @@
           `;
 
           const ta = inline.querySelector('textarea');
+          const previewContainer = inline.querySelector('.attachment-preview-list');
+          renderAttachmentPreviews(previewContainer, attachments);
           const send = () => {
-            if (!ta.value.trim()) {
+            if (!ta.value.trim() && attachments.length === 0) {
               ta.focus();
               return;
             }
-            createPostAndReply(ta.value, post.id);
+            const postAttachments = attachments.slice();
+            replyDraftAttachments.delete(post.id);
+            createPostAndReply(ta.value, post.id, postAttachments);
           };
+          inline.querySelector('.attach-image-btn').addEventListener('click', () => {
+            openImagePicker(ta, attachments, previewContainer);
+          });
           inline.querySelector('.send-reply-btn').addEventListener('click', send);
           inline.querySelector('.cancel-reply-btn').addEventListener('click', () => {
             state.replyingToId = null;
+            replyDraftAttachments.delete(post.id);
             render();
           });
           ta.addEventListener('keydown', (e) => {
@@ -2891,7 +3254,7 @@
 
       function submitRootPost() {
         const val = el.rootInput.value;
-        if (!val.trim()) {
+        if (!val.trim() && rootAttachments.length === 0) {
           el.rootInput.focus();
           el.rootHint.textContent = 'Please type a message first!';
           el.rootHint.style.color = 'var(--danger)';
@@ -2901,8 +3264,11 @@
           }, 2000);
           return;
         }
+        const postAttachments = rootAttachments.slice();
+        rootAttachments.length = 0;
+        renderAttachmentPreviews(el.rootAttachmentPreview, rootAttachments);
         el.rootInput.value = '';
-        createPostAndReply(val, null);
+        createPostAndReply(val, null, postAttachments);
       }
 
       el.rootPostBtn.addEventListener('click', submitRootPost);
