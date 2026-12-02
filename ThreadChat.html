@@ -14,6 +14,8 @@
       --muted: #71767b;
       --accent: #1d9bf0;
       --accent-hover: #1a8cd8;
+      --bookmark: #f06292;
+      --bookmark-bg: rgba(240, 98, 146, 0.16);
       --ai: #8ab4f8;
       --ai-bg: rgba(138, 180, 248, 0.12);
       --openrouter: #c084fc;
@@ -72,13 +74,27 @@
       top: 0;
       height: 100vh;
       height: 100dvh;
-      overflow-y: auto;
+      overflow: hidden;
       padding: 14px 12px;
       border-right: 1px solid var(--border);
       background: var(--bg);
       display: flex;
       flex-direction: column;
       gap: 12px;
+    }
+
+    .sidebar-view {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+      gap: 12px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    .sidebar-view[hidden] {
+      display: none;
     }
 
     .brand {
@@ -806,6 +822,17 @@
       color: var(--accent);
     }
 
+    .action-btn.is-bookmarked {
+      background: var(--bookmark-bg);
+      color: var(--bookmark);
+      font-weight: 700;
+    }
+
+    .action-btn.is-bookmarked:hover {
+      background: rgba(240, 98, 146, 0.25);
+      color: var(--bookmark);
+    }
+
     .action-btn.has-subreplies {
       color: var(--accent);
       background: rgba(29, 155, 240, 0.1);
@@ -843,6 +870,53 @@
       padding: 6px 24px 2px 16px;
       background: rgba(255, 255, 255, 0.02);
       border-top: 1px dashed var(--border);
+    }
+
+    .bookmark-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .bookmark-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 4px;
+    }
+
+    .bookmark-open-btn {
+      flex: 1;
+      min-width: 0;
+      padding: 6px 8px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      font-size: 12px;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .bookmark-open-btn:hover {
+      background: rgba(29, 155, 240, 0.12);
+      color: var(--accent);
+    }
+
+    .bookmark-kind {
+      display: block;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .bookmark-preview {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow-wrap: anywhere;
     }
 
     .pending-card {
@@ -1049,6 +1123,16 @@
         padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(20px + env(safe-area-inset-bottom, 0px));
       }
 
+      .sidebar .brand {
+        align-items: flex-start;
+        flex-wrap: wrap;
+      }
+
+      .sidebar .brand-left,
+      .sidebar .brand > .row {
+        flex: 1 1 100%;
+      }
+
       .app.mobile-sidebar-open .sidebar {
         transform: translateX(0);
       }
@@ -1182,76 +1266,104 @@
   <div id="appShell" class="app">
     <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
 
-    <!-- Slim Configuration Sidebar (Drawer on Mobile) -->
-    <aside class="sidebar" aria-label="Configuration">
-      <div class="brand">
-        <div class="brand-left">
-          <div class="brand-badge">T</div>
-          <span>ThreadChat</span>
+    <!-- Sidebar views share the same column and scroll independently. -->
+    <aside class="sidebar" aria-label="ThreadChat sidebar">
+      <div id="configSidebarView" class="sidebar-view">
+        <div class="brand">
+          <div class="brand-left">
+            <div class="brand-badge">T</div>
+            <span>ThreadChat</span>
+          </div>
+          <div class="row">
+            <button id="openBookmarksSidebarBtn" class="btn btn-sm" type="button" aria-label="Open bookmarks">🔖 Bookmarks</button>
+            <button id="closeSidebarMobileBtn" class="btn btn-sm mobile-close-btn" type="button">✕ Close</button>
+          </div>
         </div>
-        <button id="closeSidebarMobileBtn" class="btn btn-sm mobile-close-btn" type="button">✕ Close</button>
+
+        <div class="panel">
+          <div class="panel-title">
+            <span>Provider &amp; API Key</span>
+            <span id="keyStatus" class="status-dot">Missing</span>
+          </div>
+          <div>
+            <label for="providerSelect">API Provider</label>
+            <select id="providerSelect">
+              <option value="gemini">Google Gemini</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="openai_compat">Custom (OpenAI-Compatible)</option>
+            </select>
+          </div>
+          <div id="endpointWrap" style="display:none;">
+            <label for="endpointInput">Chat Completions Endpoint URL</label>
+            <input id="endpointInput" type="url" placeholder="https://api.openai.com/v1/chat/completions" />
+          </div>
+          <div>
+            <label id="apiKeyLabel" for="apiKeyInput">API Key</label>
+            <input id="apiKeyInput" type="password" placeholder="Paste API key..." autocomplete="off" />
+          </div>
+          <div class="row">
+            <button id="toggleKeyBtn" class="btn btn-sm" type="button">Show</button>
+            <button id="saveKeyBtn" class="btn btn-primary btn-sm" type="button">Save</button>
+            <button id="clearKeyBtn" class="btn btn-sm" type="button">Clear</button>
+          </div>
+          <div id="storageHint" class="hint">Keys are stored per provider locally in your browser.</div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title"><span>Model &amp; Persona</span></div>
+          <div>
+            <label for="modelSelect">Model</label>
+            <select id="modelSelect"></select>
+          </div>
+          <div id="customModelWrap" style="display:none;">
+            <label for="customModelInput">Custom Model ID</label>
+            <input id="customModelInput" type="text" placeholder="Enter model ID..." />
+          </div>
+          <div id="webSearchSidebarWrap">
+            <label class="checkbox-label">
+              <input id="webSearchChkSidebar" type="checkbox" />
+              <span>Enable Web Search</span>
+            </label>
+            <div id="webSearchHint" class="hint" style="margin-top:3px;">Lets the model search the live web &amp; cite sources.</div>
+          </div>
+          <div>
+            <label for="systemPromptInput">System Instruction</label>
+            <textarea id="systemPromptInput" class="settings-input" rows="3"
+              placeholder="Optional persona...">Reply concisely and clearly, like a thoughtful conversation on Twitter/X unless asked for deep detail.</textarea>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title"><span>Chat History</span></div>
+          <div id="historyStats" class="hint">0 threads · 0 posts</div>
+          <div class="row" style="flex-wrap: wrap;">
+            <button id="exportBtn" class="btn btn-sm" type="button">Export JSON</button>
+            <button id="importBtn" class="btn btn-sm" type="button">Import...</button>
+            <button id="clearAllBtn" class="btn btn-danger btn-sm" type="button">Clear All</button>
+          </div>
+        </div>
       </div>
 
-      <div class="panel">
-        <div class="panel-title">
-          <span>Provider &amp; API Key</span>
-          <span id="keyStatus" class="status-dot">Missing</span>
+      <div id="bookmarksSidebarView" class="sidebar-view" hidden>
+        <div class="brand">
+          <div class="brand-left">
+            <div class="brand-badge">🔖</div>
+            <span>Bookmarks</span>
+          </div>
+          <div class="row">
+            <button id="openConfigSidebarBtn" class="btn btn-sm" type="button">⚙ Config</button>
+            <button id="closeBookmarksSidebarBtn" class="btn btn-sm mobile-close-btn" type="button">✕ Close</button>
+          </div>
         </div>
-        <div>
-          <label for="providerSelect">API Provider</label>
-          <select id="providerSelect">
-            <option value="gemini">Google Gemini</option>
-            <option value="openrouter">OpenRouter</option>
-            <option value="openai_compat">Custom (OpenAI-Compatible)</option>
-          </select>
-        </div>
-        <div id="endpointWrap" style="display:none;">
-          <label for="endpointInput">Chat Completions Endpoint URL</label>
-          <input id="endpointInput" type="url" placeholder="https://api.openai.com/v1/chat/completions" />
-        </div>
-        <div>
-          <label id="apiKeyLabel" for="apiKeyInput">API Key</label>
-          <input id="apiKeyInput" type="password" placeholder="Paste API key..." autocomplete="off" />
-        </div>
-        <div class="row">
-          <button id="toggleKeyBtn" class="btn btn-sm" type="button">Show</button>
-          <button id="saveKeyBtn" class="btn btn-primary btn-sm" type="button">Save</button>
-          <button id="clearKeyBtn" class="btn btn-sm" type="button">Clear</button>
-        </div>
-        <div id="storageHint" class="hint">Keys are stored per provider locally in your browser.</div>
-      </div>
 
-      <div class="panel">
-        <div class="panel-title"><span>Model &amp; Persona</span></div>
-        <div>
-          <label for="modelSelect">Model</label>
-          <select id="modelSelect"></select>
-        </div>
-        <div id="customModelWrap" style="display:none;">
-          <label for="customModelInput">Custom Model ID</label>
-          <input id="customModelInput" type="text" placeholder="Enter model ID..." />
-        </div>
-        <div id="webSearchSidebarWrap">
-          <label class="checkbox-label">
-            <input id="webSearchChkSidebar" type="checkbox" />
-            <span>Enable Web Search</span>
-          </label>
-          <div id="webSearchHint" class="hint" style="margin-top:3px;">Lets the model search the live web &amp; cite sources.</div>
-        </div>
-        <div>
-          <label for="systemPromptInput">System Instruction</label>
-          <textarea id="systemPromptInput" class="settings-input" rows="3"
-            placeholder="Optional persona...">Reply concisely and clearly, like a thoughtful conversation on Twitter/X unless asked for deep detail.</textarea>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-title"><span>Chat History</span></div>
-        <div id="historyStats" class="hint">0 threads · 0 posts</div>
-        <div class="row" style="flex-wrap: wrap;">
-          <button id="exportBtn" class="btn btn-sm" type="button">Export JSON</button>
-          <button id="importBtn" class="btn btn-sm" type="button">Import...</button>
-          <button id="clearAllBtn" class="btn btn-danger btn-sm" type="button">Clear All</button>
+        <div id="bookmarksPanel" class="panel">
+          <div class="panel-title">
+            <span>Posts &amp; branches</span>
+            <span id="bookmarkCount" class="hint">0</span>
+          </div>
+          <div id="bookmarkList" class="bookmark-list">
+            <div class="hint">Bookmark a post or branch to save it here.</div>
+          </div>
         </div>
       </div>
     </aside>
@@ -1878,8 +1990,10 @@
         webSearch: safeStorage.get(STORAGE_KEYS.WEB_SEARCH) === '1',
         sidebarCollapsed: safeStorage.get(STORAGE_KEYS.SIDEBAR_COLLAPSED) === '1',
         mobileSidebarOpen: false,
+        sidebarView: 'config',
         posts: {},
         rootIds: [],
+        bookmarks: [],
         focusedId: null,
         replyingToId: null,
         editingId: null,
@@ -1891,6 +2005,7 @@
         if (saved && saved.posts && Array.isArray(saved.rootIds)) {
           state.posts = saved.posts;
           state.rootIds = saved.rootIds;
+          state.bookmarks = normalizeBookmarks(saved.bookmarks, state.posts);
         }
       } catch (e) {
         console.warn('Could not parse saved tree:', e);
@@ -1899,7 +2014,12 @@
       const el = {
         appShell: document.getElementById('appShell'),
         sidebarBackdrop: document.getElementById('sidebarBackdrop'),
+        configSidebarView: document.getElementById('configSidebarView'),
+        bookmarksSidebarView: document.getElementById('bookmarksSidebarView'),
+        openBookmarksSidebarBtn: document.getElementById('openBookmarksSidebarBtn'),
+        openConfigSidebarBtn: document.getElementById('openConfigSidebarBtn'),
         closeSidebarMobileBtn: document.getElementById('closeSidebarMobileBtn'),
+        closeBookmarksSidebarBtn: document.getElementById('closeBookmarksSidebarBtn'),
         mobileKeyBanner: document.getElementById('mobileKeyBanner'),
         mobileKeyBannerText: document.getElementById('mobileKeyBannerText'),
         providerSelect: document.getElementById('providerSelect'),
@@ -1921,6 +2041,9 @@
         webSearchPill: document.getElementById('webSearchPill'),
         systemPromptInput: document.getElementById('systemPromptInput'),
         historyStats: document.getElementById('historyStats'),
+        bookmarksPanel: document.getElementById('bookmarksPanel'),
+        bookmarkCount: document.getElementById('bookmarkCount'),
+        bookmarkList: document.getElementById('bookmarkList'),
         exportBtn: document.getElementById('exportBtn'),
         importBtn: document.getElementById('importBtn'),
         clearAllBtn: document.getElementById('clearAllBtn'),
@@ -2042,19 +2165,34 @@
       }
 
       function applySidebarState() {
+        el.configSidebarView.hidden = state.sidebarView !== 'config';
+        el.bookmarksSidebarView.hidden = state.sidebarView !== 'bookmarks';
         const mobile = isMobileViewport();
         if (mobile) {
           el.appShell.classList.remove('sidebar-collapsed');
           el.appShell.classList.toggle('mobile-sidebar-open', state.mobileSidebarOpen);
-          el.toggleSidebarBtn.textContent = state.mobileSidebarOpen ? '✕ Config' : '⚙ Config';
+          el.toggleSidebarBtn.textContent = state.mobileSidebarOpen ? '✕ Sidebar' : '☰ Sidebar';
           document.body.style.overflow = state.mobileSidebarOpen ? 'hidden' : '';
         } else {
           state.mobileSidebarOpen = false;
           el.appShell.classList.remove('mobile-sidebar-open');
           el.appShell.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
-          el.toggleSidebarBtn.textContent = state.sidebarCollapsed ? 'Show Config' : 'Hide Config';
+          el.toggleSidebarBtn.textContent = state.sidebarCollapsed ? 'Show Sidebar' : 'Hide Sidebar';
           document.body.style.overflow = '';
         }
+      }
+
+      function openSidebarView(view) {
+        state.sidebarView = view;
+        if (isMobileViewport()) {
+          state.mobileSidebarOpen = true;
+        } else {
+          state.sidebarCollapsed = false;
+          safeStorage.set(STORAGE_KEYS.SIDEBAR_COLLAPSED, '0');
+        }
+        applySidebarState();
+        const viewElement = view === 'bookmarks' ? el.bookmarksSidebarView : el.configSidebarView;
+        viewElement.scrollTop = 0;
       }
 
       function closeMobileSidebar() {
@@ -2067,9 +2205,96 @@
       function saveTree() {
         safeStorage.set(STORAGE_KEYS.TREE, JSON.stringify({
           posts: state.posts,
-          rootIds: state.rootIds
+          rootIds: state.rootIds,
+          bookmarks: state.bookmarks
         }));
         updateHistoryStats();
+      }
+
+      function normalizeBookmarks(bookmarks, posts) {
+        if (!Array.isArray(bookmarks)) return [];
+        const normalized = [];
+        for (const bookmark of bookmarks) {
+          if (!bookmark || !['post', 'branch'].includes(bookmark.type) ||
+              typeof bookmark.postId !== 'string' || !posts[bookmark.postId]) continue;
+          const post = posts[bookmark.postId];
+          const parentId = typeof bookmark.parentId === 'string' ? bookmark.parentId : null;
+          if (bookmark.type === 'branch' &&
+              (!parentId || post.parentId !== parentId || !posts[parentId])) continue;
+          if (normalized.some(item => item.type === bookmark.type && item.postId === bookmark.postId)) continue;
+          normalized.push({
+            type: bookmark.type,
+            postId: bookmark.postId,
+            parentId: bookmark.type === 'branch' ? parentId : null,
+            createdAt: typeof bookmark.createdAt === 'number' ? bookmark.createdAt : Date.now()
+          });
+        }
+        return normalized;
+      }
+
+      function isBookmarked(type, postId) {
+        return state.bookmarks.some(bookmark => bookmark.type === type && bookmark.postId === postId);
+      }
+
+      function toggleBookmark(type, post) {
+        const existingIndex = state.bookmarks.findIndex(
+          bookmark => bookmark.type === type && bookmark.postId === post.id
+        );
+        if (existingIndex >= 0) {
+          state.bookmarks.splice(existingIndex, 1);
+        } else {
+          state.bookmarks.unshift({
+            type,
+            postId: post.id,
+            parentId: type === 'branch' ? post.parentId : null,
+            createdAt: Date.now()
+          });
+        }
+        saveTree();
+        render();
+      }
+
+      function renderBookmarkList() {
+        el.bookmarkCount.textContent = String(state.bookmarks.length);
+        el.bookmarkList.replaceChildren();
+        if (state.bookmarks.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'hint';
+          empty.textContent = 'Bookmark a post or branch to save it here.';
+          el.bookmarkList.appendChild(empty);
+          return;
+        }
+
+        for (const bookmark of state.bookmarks) {
+          const post = state.posts[bookmark.postId];
+          if (!post) continue;
+
+          const item = document.createElement('div');
+          item.className = 'bookmark-item';
+
+          const openButton = document.createElement('button');
+          openButton.type = 'button';
+          openButton.className = 'bookmark-open-btn';
+          openButton.title = `Open bookmarked ${bookmark.type}`;
+
+          const kind = document.createElement('span');
+          kind.className = 'bookmark-kind';
+          kind.textContent = bookmark.type === 'branch' ? 'Branch' : 'Post';
+          const preview = document.createElement('span');
+          preview.className = 'bookmark-preview';
+          preview.textContent = post.text || (post.attachments && post.attachments.length ? 'Image attachment' : '(Empty post)');
+          openButton.append(kind, preview);
+          openButton.addEventListener('click', () => {
+            state.focusedId = post.id;
+            state.replyingToId = null;
+            state.editingId = null;
+            closeMobileSidebar();
+            render();
+          });
+
+          item.appendChild(openButton);
+          el.bookmarkList.appendChild(item);
+        }
       }
 
       function updateHistoryStats() {
@@ -2324,6 +2549,9 @@
         if (state.focusedId === postId) state.focusedId = node.parentId || null;
         if (state.replyingToId === postId) state.replyingToId = null;
         if (state.editingId === postId) state.editingId = null;
+        state.bookmarks = state.bookmarks.filter(
+          bookmark => bookmark.postId !== postId && bookmark.parentId !== postId
+        );
         delete state.posts[postId];
       }
 
@@ -2342,7 +2570,7 @@
 
         return {
           app: 'ThreadChat',
-          version: 3,
+          version: 4,
           exportedAt: new Date().toISOString(),
           settings: {
             provider: state.provider,
@@ -2350,6 +2578,7 @@
             systemPrompt: state.systemPrompt,
             webSearch: state.webSearch
           },
+          bookmarks: state.bookmarks,
           rootIds: state.rootIds.filter(id => Boolean(state.posts[id])),
           posts: state.posts
         };
@@ -2495,6 +2724,7 @@
         return {
           posts: cleanPosts,
           rootIds: cleanRoots,
+          bookmarks: normalizeBookmarks(parsed.bookmarks, cleanPosts),
           settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : null
         };
       }
@@ -2524,6 +2754,7 @@
           }
           state.posts = normalized.posts;
           state.rootIds = normalized.rootIds;
+          state.bookmarks = normalized.bookmarks;
           state.focusedId = null;
           state.replyingToId = null;
           state.editingId = null;
@@ -2544,6 +2775,12 @@
           }
           const newRoots = normalized.rootIds.map(rid => idMap[rid]).filter(Boolean);
           state.rootIds = [...newRoots, ...state.rootIds];
+          const importedBookmarks = normalized.bookmarks.map(bookmark => ({
+            ...bookmark,
+            postId: idMap[bookmark.postId],
+            parentId: bookmark.parentId ? idMap[bookmark.parentId] : null
+          })).filter(bookmark => bookmark.postId);
+          state.bookmarks = normalizeBookmarks([...importedBookmarks, ...state.bookmarks], state.posts);
         }
 
         if (restoreSettings && normalized.settings) {
@@ -2781,6 +3018,10 @@
         const ancestorCount = getAncestors(post.id).length;
         const replyCount = post.childrenIds.length;
         const hasParent = Boolean(post.parentId && state.posts[post.parentId]);
+        const parent = hasParent ? state.posts[post.parentId] : null;
+        const isBranchRoot = Boolean(parent && parent.childrenIds.filter(id => state.posts[id]).length > 1);
+        const postBookmarked = isBookmarked('post', post.id);
+        const branchBookmarked = isBookmarked('branch', post.id);
         const isGrounded = Boolean(post.grounding && (post.grounding.queries?.length || post.grounding.sources?.length));
         const prov = activeProvider();
 
@@ -2832,6 +3073,14 @@
                 <button class="action-btn attach-image-btn" type="button" aria-label="Attach image" title="Attach image">📎 Attach</button>
                 ${!meta.isAI ? `
                   <button class="action-btn edit-btn" type="button">✏️ Edit</button>
+                ` : ''}
+                <button class="action-btn bookmark-post-btn ${postBookmarked ? 'is-bookmarked' : ''}" type="button" aria-pressed="${postBookmarked}">
+                  ${postBookmarked ? '🔖 Bookmarked' : '🔖 Bookmark'}
+                </button>
+                ${isBranchRoot ? `
+                  <button class="action-btn bookmark-branch-btn ${branchBookmarked ? 'is-bookmarked' : ''}" type="button" aria-pressed="${branchBookmarked}">
+                    ${branchBookmarked ? '↳ Branch saved' : '↳ Bookmark branch'}
+                  </button>
                 ` : ''}
                 ${hideSubrepliesHint && replyCount > 0 ? `
                   <button class="action-btn has-subreplies focus-btn" type="button">
@@ -2893,6 +3142,16 @@
               state.replyingToId = null;
               state.editingId = null;
               render();
+            });
+          }
+
+          row.querySelector('.bookmark-post-btn').addEventListener('click', () => {
+            toggleBookmark('post', post);
+          });
+          const bookmarkBranchBtn = row.querySelector('.bookmark-branch-btn');
+          if (bookmarkBranchBtn) {
+            bookmarkBranchBtn.addEventListener('click', () => {
+              toggleBookmark('branch', post);
             });
           }
 
@@ -3141,6 +3400,7 @@
 
       function render() {
         updateHistoryStats();
+        renderBookmarkList();
         el.feed.innerHTML = '';
         if (state.focusedId && state.posts[state.focusedId]) {
           renderFocusedView();
@@ -3177,12 +3437,12 @@
       });
 
       el.closeSidebarMobileBtn.addEventListener('click', closeMobileSidebar);
+      el.closeBookmarksSidebarBtn.addEventListener('click', closeMobileSidebar);
       el.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
       window.addEventListener('resize', applySidebarState);
 
       el.mobileKeyBanner.addEventListener('click', () => {
-        state.mobileSidebarOpen = true;
-        applySidebarState();
+        openSidebarView('config');
         setTimeout(() => el.apiKeyInput.focus(), 180);
       });
 
@@ -3251,6 +3511,9 @@
           render();
         }
       });
+
+      el.openBookmarksSidebarBtn.addEventListener('click', () => openSidebarView('bookmarks'));
+      el.openConfigSidebarBtn.addEventListener('click', () => openSidebarView('config'));
 
       function submitRootPost() {
         const val = el.rootInput.value;
@@ -3347,6 +3610,7 @@
         if (confirm('Delete all threads and posts?')) {
           state.posts = {};
           state.rootIds = [];
+          state.bookmarks = [];
           state.focusedId = null;
           state.replyingToId = null;
           state.editingId = null;
