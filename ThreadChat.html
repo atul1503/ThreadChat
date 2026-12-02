@@ -1593,6 +1593,7 @@
         SYSTEM_PROMPT: 'threadchat_gemini_system_prompt',
         WEB_SEARCH: 'threadchat_google_search',
         TREE: 'threadchat_posts_v1',
+        ACTIVE_POST: 'threadchat_active_post',
         SIDEBAR_COLLAPSED: 'threadchat_sidebar_collapsed'
       };
 
@@ -2009,6 +2010,10 @@
         }
       } catch (e) {
         console.warn('Could not parse saved tree:', e);
+      }
+      const savedFocusedId = safeStorage.get(STORAGE_KEYS.ACTIVE_POST);
+      if (savedFocusedId && state.posts[savedFocusedId]) {
+        state.focusedId = savedFocusedId;
       }
 
       const el = {
@@ -3399,6 +3404,7 @@
       }
 
       function render() {
+        safeStorage.set(STORAGE_KEYS.ACTIVE_POST, state.focusedId || '');
         updateHistoryStats();
         renderBookmarkList();
         el.feed.innerHTML = '';
