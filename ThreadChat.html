@@ -875,21 +875,24 @@
     .bookmark-list {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 8px;
     }
 
     .bookmark-item {
       display: flex;
       align-items: flex-start;
-      gap: 4px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      overflow: hidden;
     }
 
     .bookmark-open-btn {
       flex: 1;
       min-width: 0;
-      padding: 6px 8px;
+      padding: 10px;
       border: 0;
-      border-radius: 8px;
+      border-radius: 9px;
       background: transparent;
       color: var(--text);
       font: inherit;
@@ -1362,7 +1365,7 @@
             <span id="bookmarkCount" class="hint">0</span>
           </div>
           <div id="bookmarkList" class="bookmark-list">
-            <div class="hint">Bookmark a post or branch to save it here.</div>
+            <div class="hint">Bookmark a post to save it here.</div>
           </div>
         </div>
       </div>
@@ -1938,7 +1941,10 @@
         return {
           text: text || '[No text output]',
           rawParts: null,
-          grounding
+          grounding,
+          model: typeof data?.model === 'string' && data.model.trim()
+            ? data.model.trim()
+            : null
         };
       }
 
@@ -2220,38 +2226,32 @@
         if (!Array.isArray(bookmarks)) return [];
         const normalized = [];
         for (const bookmark of bookmarks) {
-          if (!bookmark || !['post', 'branch'].includes(bookmark.type) ||
+          if (!bookmark || bookmark.type !== 'post' ||
               typeof bookmark.postId !== 'string' || !posts[bookmark.postId]) continue;
-          const post = posts[bookmark.postId];
-          const parentId = typeof bookmark.parentId === 'string' ? bookmark.parentId : null;
-          if (bookmark.type === 'branch' &&
-              (!parentId || post.parentId !== parentId || !posts[parentId])) continue;
-          if (normalized.some(item => item.type === bookmark.type && item.postId === bookmark.postId)) continue;
+          if (normalized.some(item => item.postId === bookmark.postId)) continue;
           normalized.push({
-            type: bookmark.type,
+            type: 'post',
             postId: bookmark.postId,
-            parentId: bookmark.type === 'branch' ? parentId : null,
             createdAt: typeof bookmark.createdAt === 'number' ? bookmark.createdAt : Date.now()
           });
         }
         return normalized;
       }
 
-      function isBookmarked(type, postId) {
-        return state.bookmarks.some(bookmark => bookmark.type === type && bookmark.postId === postId);
+      function isBookmarked(postId) {
+        return state.bookmarks.some(bookmark => bookmark.postId === postId);
       }
 
-      function toggleBookmark(type, post) {
+      function toggleBookmark(post) {
         const existingIndex = state.bookmarks.findIndex(
-          bookmark => bookmark.type === type && bookmark.postId === post.id
+          bookmark => bookmark.postId === post.id
         );
         if (existingIndex >= 0) {
           state.bookmarks.splice(existingIndex, 1);
         } else {
           state.bookmarks.unshift({
-            type,
+            type: 'post',
             postId: post.id,
-            parentId: type === 'branch' ? post.parentId : null,
             createdAt: Date.now()
           });
         }
@@ -2265,7 +2265,7 @@
         if (state.bookmarks.length === 0) {
           const empty = document.createElement('div');
           empty.className = 'hint';
-          empty.textContent = 'Bookmark a post or branch to save it here.';
+          empty.textContent = 'Bookmark a post to save it here.';
           el.bookmarkList.appendChild(empty);
           return;
         }
@@ -2280,11 +2280,11 @@
           const openButton = document.createElement('button');
           openButton.type = 'button';
           openButton.className = 'bookmark-open-btn';
-          openButton.title = `Open bookmarked ${bookmark.type}`;
+          openButton.title = 'Open bookmarked post';
 
           const kind = document.createElement('span');
           kind.className = 'bookmark-kind';
-          kind.textContent = bookmark.type === 'branch' ? 'Branch' : 'Post';
+          kind.textContent = 'Post';
           const preview = document.createElement('span');
           preview.className = 'bookmark-preview';
           preview.textContent = post.text || (post.attachments && post.attachments.length ? 'Image attachment' : '(Empty post)');
@@ -2511,7 +2511,7 @@
             author: 'assistant',
             provider: prov.id,
             providerLabel: prov.label,
-            model: modelId,
+            model: reply.model || modelId,
             text: reply.text,
             rawParts: reply.rawParts || null,
             grounding: reply.grounding || null,
@@ -3023,10 +3023,7 @@
         const ancestorCount = getAncestors(post.id).length;
         const replyCount = post.childrenIds.length;
         const hasParent = Boolean(post.parentId && state.posts[post.parentId]);
-        const parent = hasParent ? state.posts[post.parentId] : null;
-        const isBranchRoot = Boolean(parent && parent.childrenIds.filter(id => state.posts[id]).length > 1);
-        const postBookmarked = isBookmarked('post', post.id);
-        const branchBookmarked = isBookmarked('branch', post.id);
+        const postBookmarked = isBookmarked(post.id);
         const isGrounded = Boolean(post.grounding && (post.grounding.queries?.length || post.grounding.sources?.length));
         const prov = activeProvider();
 
@@ -3082,11 +3079,6 @@
                 <button class="action-btn bookmark-post-btn ${postBookmarked ? 'is-bookmarked' : ''}" type="button" aria-pressed="${postBookmarked}">
                   ${postBookmarked ? '🔖 Bookmarked' : '🔖 Bookmark'}
                 </button>
-                ${isBranchRoot ? `
-                  <button class="action-btn bookmark-branch-btn ${branchBookmarked ? 'is-bookmarked' : ''}" type="button" aria-pressed="${branchBookmarked}">
-                    ${branchBookmarked ? '↳ Branch saved' : '↳ Bookmark branch'}
-                  </button>
-                ` : ''}
                 ${hideSubrepliesHint && replyCount > 0 ? `
                   <button class="action-btn has-subreplies focus-btn" type="button">
                     ↳ ${replyCount} ${replyCount === 1 ? 'reply' : 'replies'} · Focus
@@ -3151,14 +3143,8 @@
           }
 
           row.querySelector('.bookmark-post-btn').addEventListener('click', () => {
-            toggleBookmark('post', post);
+            toggleBookmark(post);
           });
-          const bookmarkBranchBtn = row.querySelector('.bookmark-branch-btn');
-          if (bookmarkBranchBtn) {
-            bookmarkBranchBtn.addEventListener('click', () => {
-              toggleBookmark('branch', post);
-            });
-          }
 
           const editBtn = row.querySelector('.edit-btn');
           if (editBtn) {
@@ -3367,19 +3353,17 @@
       }
 
       function renderTimelineView() {
-        const prov = activeProvider();
         el.backHomeBtn.style.display = 'none';
         el.parentBtn.style.display = 'none';
         el.rootComposer.style.display = 'flex';
         el.viewTitle.textContent = 'Home Timeline';
         el.viewSubtitle.textContent = `${state.rootIds.length} ${state.rootIds.length === 1 ? 'thread' : 'threads'} · Root posts only`;
-        el.rootInput.placeholder = `Start a new thread with ${prov.label}...`;
-        el.rootHint.textContent = `New root thread via ${prov.label} (${activeModelId()})`;
+        el.rootInput.placeholder = 'Start a new thread...';
 
         if (state.rootIds.length === 0) {
           el.feed.innerHTML = `
             <div class="empty-state">
-              <h2>Start a thread with ${escapeHtml(prov.label)}</h2>
+              <h2>Start a thread</h2>
               <p>Post a message above to start a thread. Home Timeline shows root posts only—tap Focus on any post to view its immediate replies.</p>
             </div>
           `;
@@ -3528,7 +3512,7 @@
           el.rootHint.textContent = 'Please type a message first!';
           el.rootHint.style.color = 'var(--danger)';
           setTimeout(() => {
-            el.rootHint.textContent = `New root thread via ${activeProvider().label} (${activeModelId()})`;
+            el.rootHint.textContent = 'New root thread (no prior context)';
             el.rootHint.style.color = '';
           }, 2000);
           return;
