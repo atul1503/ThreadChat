@@ -127,10 +127,6 @@
       flex-shrink: 0;
     }
 
-    .mobile-close-btn {
-      display: none;
-    }
-
     .panel {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -392,6 +388,42 @@
       border: 1px solid rgba(244, 33, 46, 0.45);
       color: #ff949c;
       font-size: 13px;
+    }
+
+    .completion-toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 110;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: min(440px, calc(100vw - 32px));
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+    }
+
+    .completion-toast[hidden] {
+      display: none;
+    }
+
+    .completion-toast-message {
+      flex: 1;
+      min-width: 0;
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+
+    @media (max-width: 820px) {
+      .completion-toast {
+        right: 12px;
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        left: 12px;
+        width: auto;
+      }
     }
 
     /* Composer */
@@ -922,6 +954,109 @@
       overflow-wrap: anywhere;
     }
 
+    .notification-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--danger);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 800;
+    }
+
+    .notification-count[hidden] {
+      display: none;
+    }
+
+    .notification-list {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 0;
+      overflow-y: auto;
+    }
+
+    #notificationsPanel {
+      flex: 1;
+      min-height: 0;
+    }
+
+    .notification-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      overflow: hidden;
+    }
+
+    .notification-item.unread {
+      border-color: rgba(29, 155, 240, 0.6);
+      background: rgba(29, 155, 240, 0.07);
+    }
+
+    .notification-open-btn {
+      display: flex;
+      width: 100%;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      padding: 10px;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .notification-open-btn:hover {
+      background: rgba(29, 155, 240, 0.12);
+    }
+
+    .notification-header {
+      display: flex;
+      width: 100%;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .notification-kind {
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .notification-item.failed .notification-kind {
+      color: var(--danger);
+    }
+
+    .notification-time {
+      color: var(--muted);
+      font-size: 10px;
+      white-space: nowrap;
+    }
+
+    .notification-model {
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .notification-preview {
+      display: -webkit-box;
+      width: 100%;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+      overflow-wrap: anywhere;
+      font-size: 12px;
+    }
+
     .pending-card {
       display: flex;
       align-items: center;
@@ -1144,10 +1279,6 @@
         display: block;
       }
 
-      .mobile-close-btn {
-        display: inline-flex;
-      }
-
       .mobile-key-banner.visible {
         display: flex;
       }
@@ -1279,7 +1410,7 @@
           </div>
           <div class="row">
             <button id="openBookmarksSidebarBtn" class="btn btn-sm" type="button" aria-label="Open bookmarks">🔖 Bookmarks</button>
-            <button id="closeSidebarMobileBtn" class="btn btn-sm mobile-close-btn" type="button">✕ Close</button>
+            <button id="closeSidebarMobileBtn" class="btn btn-sm" type="button">✕ Close</button>
           </div>
         </div>
 
@@ -1337,6 +1468,15 @@
         </div>
 
         <div class="panel">
+          <div class="panel-title"><span>Reply Notifications</span></div>
+          <label class="checkbox-label">
+            <input id="backgroundNotificationsChk" type="checkbox" />
+            <span>Notify when tab is in the background</span>
+          </label>
+          <div id="backgroundNotificationsHint" class="hint">Replies stay in the Notifications sidebar. Enable browser notifications for alerts while this tab is hidden.</div>
+        </div>
+
+        <div class="panel">
           <div class="panel-title"><span>Chat History</span></div>
           <div id="historyStats" class="hint">0 threads · 0 posts</div>
           <div class="row" style="flex-wrap: wrap;">
@@ -1355,7 +1495,7 @@
           </div>
           <div class="row">
             <button id="openConfigSidebarBtn" class="btn btn-sm" type="button">⚙ Config</button>
-            <button id="closeBookmarksSidebarBtn" class="btn btn-sm mobile-close-btn" type="button">✕ Close</button>
+            <button id="closeBookmarksSidebarBtn" class="btn btn-sm" type="button">✕ Close</button>
           </div>
         </div>
 
@@ -1366,6 +1506,30 @@
           </div>
           <div id="bookmarkList" class="bookmark-list">
             <div class="hint">Bookmark a post to save it here.</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="notificationsSidebarView" class="sidebar-view" hidden>
+        <div class="brand">
+          <div class="brand-left">
+            <div class="brand-badge">🔔</div>
+            <span>Notifications</span>
+          </div>
+          <div class="row">
+            <button id="openConfigFromNotificationsBtn" class="btn btn-sm" type="button">⚙ Config</button>
+            <button id="openBookmarksFromNotificationsBtn" class="btn btn-sm" type="button">🔖 Bookmarks</button>
+            <button id="closeNotificationsSidebarBtn" class="btn btn-sm" type="button">✕ Close</button>
+          </div>
+        </div>
+
+        <div id="notificationsPanel" class="panel">
+          <div class="panel-title">
+            <span>AI Replies</span>
+            <button id="clearNotificationsBtn" class="btn btn-sm" type="button">Clear all</button>
+          </div>
+          <div id="notificationsList" class="notification-list">
+            <div class="hint">No reply notifications yet.</div>
           </div>
         </div>
       </div>
@@ -1387,8 +1551,12 @@
             <input id="webSearchChkTop" type="checkbox" />
             <span>🔍 Search</span>
           </label>
+          <button id="openBookmarksBtn" class="btn btn-sm" type="button" aria-label="Open bookmarks" title="Bookmarks">🔖</button>
+          <button id="openNotificationsBtn" class="btn btn-sm" type="button" aria-label="Open notifications" title="Notifications">
+            🔔 <span id="notificationCount" class="notification-count" hidden>0</span>
+          </button>
+          <button id="openConfigBtn" class="btn btn-sm" type="button" aria-label="Open config" title="Config">⚙</button>
           <button id="openBackupBtn" class="btn btn-sm" type="button">⇅ Backup</button>
-          <button id="toggleSidebarBtn" class="btn btn-sm" type="button">Hide Config</button>
         </div>
       </header>
 
@@ -1398,6 +1566,11 @@
       </div>
 
       <div id="globalError" class="global-error"></div>
+      <div id="completionToast" class="completion-toast" role="status" aria-live="polite" hidden>
+        <span id="completionToastMessage" class="completion-toast-message"></span>
+        <button id="completionToastOpenBtn" class="btn btn-primary btn-sm" type="button">View reply</button>
+        <button id="completionToastDismissBtn" class="btn btn-sm" type="button" aria-label="Dismiss reply notification">✕</button>
+      </div>
 
       <!-- Root Composer (Timeline mode) -->
       <section id="rootComposer" class="composer">
@@ -1597,6 +1770,8 @@
         WEB_SEARCH: 'threadchat_google_search',
         TREE: 'threadchat_posts_v1',
         ACTIVE_POST: 'threadchat_active_post',
+        BACKGROUND_NOTIFICATIONS: 'threadchat_background_notifications',
+        NOTIFICATIONS: 'threadchat_reply_notifications_v1',
         SIDEBAR_COLLAPSED: 'threadchat_sidebar_collapsed'
       };
 
@@ -1995,12 +2170,14 @@
         providerConfigs: loadProviderConfigs(),
         systemPrompt: savedPrompt === null ? DEFAULT_SYSTEM_PROMPT : savedPrompt,
         webSearch: safeStorage.get(STORAGE_KEYS.WEB_SEARCH) === '1',
+        backgroundNotifications: safeStorage.get(STORAGE_KEYS.BACKGROUND_NOTIFICATIONS) === '1',
         sidebarCollapsed: safeStorage.get(STORAGE_KEYS.SIDEBAR_COLLAPSED) === '1',
         mobileSidebarOpen: false,
         sidebarView: 'config',
         posts: {},
         rootIds: [],
         bookmarks: [],
+        notifications: [],
         focusedId: null,
         replyingToId: null,
         editingId: null,
@@ -2017,6 +2194,12 @@
       } catch (e) {
         console.warn('Could not parse saved tree:', e);
       }
+      try {
+        const savedNotifications = JSON.parse(safeStorage.get(STORAGE_KEYS.NOTIFICATIONS) || '[]');
+        state.notifications = normalizeNotifications(savedNotifications, state.posts);
+      } catch (e) {
+        console.warn('Could not parse saved reply notifications:', e);
+      }
       const savedFocusedId = safeStorage.get(STORAGE_KEYS.ACTIVE_POST);
       if (savedFocusedId && state.posts[savedFocusedId]) {
         state.focusedId = savedFocusedId;
@@ -2027,10 +2210,20 @@
         sidebarBackdrop: document.getElementById('sidebarBackdrop'),
         configSidebarView: document.getElementById('configSidebarView'),
         bookmarksSidebarView: document.getElementById('bookmarksSidebarView'),
+        notificationsSidebarView: document.getElementById('notificationsSidebarView'),
         openBookmarksSidebarBtn: document.getElementById('openBookmarksSidebarBtn'),
         openConfigSidebarBtn: document.getElementById('openConfigSidebarBtn'),
         closeSidebarMobileBtn: document.getElementById('closeSidebarMobileBtn'),
         closeBookmarksSidebarBtn: document.getElementById('closeBookmarksSidebarBtn'),
+        openBookmarksBtn: document.getElementById('openBookmarksBtn'),
+        openConfigBtn: document.getElementById('openConfigBtn'),
+        openNotificationsBtn: document.getElementById('openNotificationsBtn'),
+        notificationCount: document.getElementById('notificationCount'),
+        notificationsList: document.getElementById('notificationsList'),
+        clearNotificationsBtn: document.getElementById('clearNotificationsBtn'),
+        openConfigFromNotificationsBtn: document.getElementById('openConfigFromNotificationsBtn'),
+        openBookmarksFromNotificationsBtn: document.getElementById('openBookmarksFromNotificationsBtn'),
+        closeNotificationsSidebarBtn: document.getElementById('closeNotificationsSidebarBtn'),
         mobileKeyBanner: document.getElementById('mobileKeyBanner'),
         mobileKeyBannerText: document.getElementById('mobileKeyBannerText'),
         providerSelect: document.getElementById('providerSelect'),
@@ -2050,6 +2243,8 @@
         webSearchHint: document.getElementById('webSearchHint'),
         webSearchChkTop: document.getElementById('webSearchChkTop'),
         webSearchPill: document.getElementById('webSearchPill'),
+        backgroundNotificationsChk: document.getElementById('backgroundNotificationsChk'),
+        backgroundNotificationsHint: document.getElementById('backgroundNotificationsHint'),
         systemPromptInput: document.getElementById('systemPromptInput'),
         historyStats: document.getElementById('historyStats'),
         bookmarksPanel: document.getElementById('bookmarksPanel'),
@@ -2061,10 +2256,13 @@
         backHomeBtn: document.getElementById('backHomeBtn'),
         parentBtn: document.getElementById('parentBtn'),
         openBackupBtn: document.getElementById('openBackupBtn'),
-        toggleSidebarBtn: document.getElementById('toggleSidebarBtn'),
         viewTitle: document.getElementById('viewTitle'),
         viewSubtitle: document.getElementById('viewSubtitle'),
         globalError: document.getElementById('globalError'),
+        completionToast: document.getElementById('completionToast'),
+        completionToastMessage: document.getElementById('completionToastMessage'),
+        completionToastOpenBtn: document.getElementById('completionToastOpenBtn'),
+        completionToastDismissBtn: document.getElementById('completionToastDismissBtn'),
         rootComposer: document.getElementById('rootComposer'),
         rootInput: document.getElementById('rootInput'),
         rootAttachmentPreview: document.getElementById('rootAttachmentPreview'),
@@ -2088,6 +2286,8 @@
         importPasteBtn: document.getElementById('importPasteBtn')
       };
 
+      let completionToastNotificationId = null;
+
       function activeProvider() {
         return PROVIDERS[state.provider] || PROVIDERS.gemini;
       }
@@ -2107,6 +2307,72 @@
       function showGlobalError(msg) {
         el.globalError.textContent = msg;
         el.globalError.style.display = 'block';
+      }
+
+      function syncBackgroundNotificationControls() {
+        if (!('Notification' in window)) {
+          state.backgroundNotifications = false;
+          safeStorage.set(STORAGE_KEYS.BACKGROUND_NOTIFICATIONS, '0');
+          el.backgroundNotificationsChk.checked = false;
+          el.backgroundNotificationsChk.disabled = true;
+          el.backgroundNotificationsHint.textContent = 'This browser does not support desktop notifications. In-app reply alerts will still appear.';
+          return;
+        }
+
+        const permission = window.Notification.permission;
+        if (permission !== 'granted') {
+          state.backgroundNotifications = false;
+          safeStorage.set(STORAGE_KEYS.BACKGROUND_NOTIFICATIONS, '0');
+        }
+        el.backgroundNotificationsChk.checked = state.backgroundNotifications;
+        el.backgroundNotificationsChk.disabled = permission === 'denied';
+        el.backgroundNotificationsHint.textContent = permission === 'granted'
+          ? 'Browser notifications are enabled when this tab is in the background.'
+          : permission === 'denied'
+            ? 'Browser notifications are blocked. Allow them in your browser site settings.'
+            : 'Enable this to request browser permission. In-app reply alerts always appear.';
+      }
+
+      function showReplyCompletion(postId, modelId, failed = false) {
+        const modelName = modelId || 'AI';
+        const replyNotification = {
+          id: uid(),
+          postId,
+          modelName,
+          failed,
+          createdAt: Date.now(),
+          read: false
+        };
+        state.notifications.unshift(replyNotification);
+        persistNotifications();
+        renderNotificationsList();
+        completionToastNotificationId = replyNotification.id;
+        el.completionToastMessage.textContent = failed
+          ? `${modelName} could not finish the reply.`
+          : `${modelName} finished the reply.`;
+        el.completionToast.hidden = false;
+
+        if (!state.backgroundNotifications || !document.hidden ||
+            !('Notification' in window) || window.Notification.permission !== 'granted') return;
+
+        try {
+          const browserNotification = new window.Notification(
+            failed ? 'ThreadChat reply failed' : 'ThreadChat reply ready',
+            {
+              body: failed
+                ? `${modelName} could not finish the reply. Click to view the error.`
+                : `${modelName} finished the reply. Click to open it.`
+            }
+          );
+          browserNotification.onclick = () => {
+            window.focus();
+            openReplyNotification(replyNotification.id);
+            browserNotification.close();
+          };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          showGlobalError(`Could not display a browser notification: ${message}`);
+        }
       }
 
       window.addEventListener('error', (e) => {
@@ -2178,17 +2444,16 @@
       function applySidebarState() {
         el.configSidebarView.hidden = state.sidebarView !== 'config';
         el.bookmarksSidebarView.hidden = state.sidebarView !== 'bookmarks';
+        el.notificationsSidebarView.hidden = state.sidebarView !== 'notifications';
         const mobile = isMobileViewport();
         if (mobile) {
           el.appShell.classList.remove('sidebar-collapsed');
           el.appShell.classList.toggle('mobile-sidebar-open', state.mobileSidebarOpen);
-          el.toggleSidebarBtn.textContent = state.mobileSidebarOpen ? '✕ Sidebar' : '☰ Sidebar';
           document.body.style.overflow = state.mobileSidebarOpen ? 'hidden' : '';
         } else {
           state.mobileSidebarOpen = false;
           el.appShell.classList.remove('mobile-sidebar-open');
           el.appShell.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
-          el.toggleSidebarBtn.textContent = state.sidebarCollapsed ? 'Show Sidebar' : 'Hide Sidebar';
           document.body.style.overflow = '';
         }
       }
@@ -2202,7 +2467,11 @@
           safeStorage.set(STORAGE_KEYS.SIDEBAR_COLLAPSED, '0');
         }
         applySidebarState();
-        const viewElement = view === 'bookmarks' ? el.bookmarksSidebarView : el.configSidebarView;
+        const viewElement = view === 'bookmarks'
+          ? el.bookmarksSidebarView
+          : view === 'notifications'
+            ? el.notificationsSidebarView
+            : el.configSidebarView;
         viewElement.scrollTop = 0;
       }
 
@@ -2211,6 +2480,16 @@
           state.mobileSidebarOpen = false;
           applySidebarState();
         }
+      }
+
+      function closeSidebar() {
+        if (isMobileViewport()) {
+          closeMobileSidebar();
+          return;
+        }
+        state.sidebarCollapsed = true;
+        safeStorage.set(STORAGE_KEYS.SIDEBAR_COLLAPSED, '1');
+        applySidebarState();
       }
 
       function saveTree() {
@@ -2236,6 +2515,103 @@
           });
         }
         return normalized;
+      }
+
+      function normalizeNotifications(notifications, posts) {
+        if (!Array.isArray(notifications)) return [];
+        const seen = new Set();
+        return notifications.filter(notification => {
+          if (!notification || typeof notification.id !== 'string' ||
+              typeof notification.postId !== 'string' || !posts[notification.postId] ||
+              seen.has(notification.id)) return false;
+          seen.add(notification.id);
+          return true;
+        }).map(notification => ({
+          id: notification.id,
+          postId: notification.postId,
+          modelName: typeof notification.modelName === 'string' ? notification.modelName : 'AI',
+          failed: notification.failed === true,
+          createdAt: typeof notification.createdAt === 'number' ? notification.createdAt : Date.now(),
+          read: notification.read === true
+        }));
+      }
+
+      function persistNotifications() {
+        safeStorage.set(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(state.notifications));
+      }
+
+      function renderNotificationsList() {
+        const validNotifications = state.notifications.filter(item => state.posts[item.postId]);
+        if (validNotifications.length !== state.notifications.length) {
+          state.notifications = validNotifications;
+          persistNotifications();
+        }
+
+        const unreadCount = state.notifications.filter(item => !item.read).length;
+        el.notificationCount.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+        el.notificationCount.hidden = unreadCount === 0;
+        el.notificationsList.replaceChildren();
+
+        if (state.notifications.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'hint';
+          empty.textContent = 'No reply notifications yet.';
+          el.notificationsList.appendChild(empty);
+          return;
+        }
+
+        for (const notification of state.notifications) {
+          const post = state.posts[notification.postId];
+          const item = document.createElement('div');
+          item.className = 'notification-item' +
+            (notification.read ? '' : ' unread') +
+            (notification.failed ? ' failed' : '');
+
+          const openButton = document.createElement('button');
+          openButton.type = 'button';
+          openButton.className = 'notification-open-btn';
+          openButton.title = notification.failed ? 'Open failed reply' : 'Open completed reply';
+
+          const header = document.createElement('span');
+          header.className = 'notification-header';
+          const kind = document.createElement('span');
+          kind.className = 'notification-kind';
+          kind.textContent = notification.failed ? 'Reply failed' : 'Reply ready';
+          const time = document.createElement('span');
+          time.className = 'notification-time';
+          time.textContent = new Date(notification.createdAt).toLocaleString();
+          header.append(kind, time);
+
+          const model = document.createElement('span');
+          model.className = 'notification-model';
+          model.textContent = notification.modelName;
+
+          const preview = document.createElement('span');
+          preview.className = 'notification-preview';
+          preview.textContent = notification.failed
+            ? (post.error || post.text || 'The AI reply failed.')
+            : (post.text || '(Empty reply)');
+
+          openButton.append(header, model, preview);
+          openButton.addEventListener('click', () => openReplyNotification(notification.id));
+          item.appendChild(openButton);
+          el.notificationsList.appendChild(item);
+        }
+      }
+
+      function openReplyNotification(notificationId) {
+        const notification = state.notifications.find(item => item.id === notificationId);
+        if (!notification || !state.posts[notification.postId]) return;
+
+        notification.read = true;
+        persistNotifications();
+        state.focusedId = notification.postId;
+        state.replyingToId = null;
+        state.editingId = null;
+        closeMobileSidebar();
+        render();
+        el.completionToast.hidden = true;
+        completionToastNotificationId = null;
       }
 
       function isBookmarked(postId) {
@@ -2525,10 +2901,12 @@
             state.posts[postId].childrenIds.push(aiPost.id);
           }
           saveTree();
+          showReplyCompletion(aiPost.id, aiPost.model);
         } catch (err) {
           if (state.posts[postId]) {
             state.posts[postId].error = err.message || 'Request failed';
             saveTree();
+            showReplyCompletion(postId, modelId, true);
           }
         } finally {
           state.loadingParents.delete(postId);
@@ -2557,7 +2935,13 @@
         state.bookmarks = state.bookmarks.filter(
           bookmark => bookmark.postId !== postId && bookmark.parentId !== postId
         );
+        state.notifications = state.notifications.filter(item => item.postId !== postId);
         delete state.posts[postId];
+        if (completionToastNotificationId &&
+            !state.notifications.some(item => item.id === completionToastNotificationId)) {
+          el.completionToast.hidden = true;
+          completionToastNotificationId = null;
+        }
       }
 
       // =========================================================================
@@ -2760,6 +3144,10 @@
           state.posts = normalized.posts;
           state.rootIds = normalized.rootIds;
           state.bookmarks = normalized.bookmarks;
+          state.notifications = [];
+          persistNotifications();
+          el.completionToast.hidden = true;
+          completionToastNotificationId = null;
           state.focusedId = null;
           state.replyingToId = null;
           state.editingId = null;
@@ -3206,6 +3594,7 @@
             if (confirm('Delete this post and all replies beneath it?')) {
               deleteSubtree(post.id);
               saveTree();
+              persistNotifications();
               render();
             }
           });
@@ -3391,6 +3780,7 @@
         safeStorage.set(STORAGE_KEYS.ACTIVE_POST, state.focusedId || '');
         updateHistoryStats();
         renderBookmarkList();
+        renderNotificationsList();
         el.feed.innerHTML = '';
         if (state.focusedId && state.posts[state.focusedId]) {
           renderFocusedView();
@@ -3402,6 +3792,7 @@
 
       el.systemPromptInput.value = state.systemPrompt;
       renderProviderControls();
+      syncBackgroundNotificationControls();
       applySidebarState();
 
       el.providerSelect.addEventListener('change', () => {
@@ -3416,18 +3807,8 @@
         saveProviderConfigs();
       });
 
-      el.toggleSidebarBtn.addEventListener('click', () => {
-        if (isMobileViewport()) {
-          state.mobileSidebarOpen = !state.mobileSidebarOpen;
-        } else {
-          state.sidebarCollapsed = !state.sidebarCollapsed;
-          safeStorage.set(STORAGE_KEYS.SIDEBAR_COLLAPSED, state.sidebarCollapsed ? '1' : '0');
-        }
-        applySidebarState();
-      });
-
-      el.closeSidebarMobileBtn.addEventListener('click', closeMobileSidebar);
-      el.closeBookmarksSidebarBtn.addEventListener('click', closeMobileSidebar);
+      el.closeSidebarMobileBtn.addEventListener('click', closeSidebar);
+      el.closeBookmarksSidebarBtn.addEventListener('click', closeSidebar);
       el.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
       window.addEventListener('resize', applySidebarState);
 
@@ -3480,6 +3861,36 @@
         setWebSearchEnabled(e.target.checked);
       });
 
+      el.backgroundNotificationsChk.addEventListener('change', async () => {
+        if (!el.backgroundNotificationsChk.checked) {
+          state.backgroundNotifications = false;
+          safeStorage.set(STORAGE_KEYS.BACKGROUND_NOTIFICATIONS, '0');
+          syncBackgroundNotificationControls();
+          return;
+        }
+
+        try {
+          const permission = await window.Notification.requestPermission();
+          state.backgroundNotifications = permission === 'granted';
+          safeStorage.set(STORAGE_KEYS.BACKGROUND_NOTIFICATIONS, state.backgroundNotifications ? '1' : '0');
+          syncBackgroundNotificationControls();
+        } catch (error) {
+          state.backgroundNotifications = false;
+          safeStorage.set(STORAGE_KEYS.BACKGROUND_NOTIFICATIONS, '0');
+          syncBackgroundNotificationControls();
+          const message = error instanceof Error ? error.message : String(error);
+          showGlobalError(`Could not request browser notification permission: ${message}`);
+        }
+      });
+
+      el.completionToastOpenBtn.addEventListener('click', () => {
+        if (completionToastNotificationId) openReplyNotification(completionToastNotificationId);
+      });
+      el.completionToastDismissBtn.addEventListener('click', () => {
+        el.completionToast.hidden = true;
+        completionToastNotificationId = null;
+      });
+
       el.systemPromptInput.addEventListener('input', () => {
         state.systemPrompt = el.systemPromptInput.value;
         safeStorage.set(STORAGE_KEYS.SYSTEM_PROMPT, state.systemPrompt);
@@ -3504,6 +3915,19 @@
 
       el.openBookmarksSidebarBtn.addEventListener('click', () => openSidebarView('bookmarks'));
       el.openConfigSidebarBtn.addEventListener('click', () => openSidebarView('config'));
+      el.openBookmarksBtn.addEventListener('click', () => openSidebarView('bookmarks'));
+      el.openConfigBtn.addEventListener('click', () => openSidebarView('config'));
+      el.openNotificationsBtn.addEventListener('click', () => openSidebarView('notifications'));
+      el.openConfigFromNotificationsBtn.addEventListener('click', () => openSidebarView('config'));
+      el.openBookmarksFromNotificationsBtn.addEventListener('click', () => openSidebarView('bookmarks'));
+      el.closeNotificationsSidebarBtn.addEventListener('click', closeSidebar);
+      el.clearNotificationsBtn.addEventListener('click', () => {
+        state.notifications = [];
+        persistNotifications();
+        el.completionToast.hidden = true;
+        completionToastNotificationId = null;
+        renderNotificationsList();
+      });
 
       function submitRootPost() {
         const val = el.rootInput.value;
@@ -3601,6 +4025,10 @@
           state.posts = {};
           state.rootIds = [];
           state.bookmarks = [];
+          state.notifications = [];
+          persistNotifications();
+          el.completionToast.hidden = true;
+          completionToastNotificationId = null;
           state.focusedId = null;
           state.replyingToId = null;
           state.editingId = null;
