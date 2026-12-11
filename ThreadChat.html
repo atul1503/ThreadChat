@@ -1003,8 +1003,8 @@
       width: 100%;
       flex-direction: column;
       align-items: flex-start;
-      gap: 4px;
-      padding: 10px;
+      gap: 7px;
+      padding: 12px;
       border: 0;
       background: transparent;
       color: var(--text);
@@ -1027,8 +1027,8 @@
 
     .notification-kind {
       color: var(--accent);
-      font-size: 11px;
-      font-weight: 700;
+      font-size: 12px;
+      font-weight: 800;
     }
 
     .notification-item.failed .notification-kind {
@@ -1037,13 +1037,30 @@
 
     .notification-time {
       color: var(--muted);
-      font-size: 10px;
+      font-size: 11px;
       white-space: nowrap;
     }
 
-    .notification-model {
+    .notification-context {
+      display: -webkit-box;
+      width: 100%;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow-wrap: anywhere;
+      color: #c7d1dc;
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    .notification-context-label {
       color: var(--muted);
-      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .notification-model {
+      color: #e7edf5;
+      font-size: 12px;
       font-weight: 600;
     }
 
@@ -1052,9 +1069,12 @@
       width: 100%;
       overflow: hidden;
       -webkit-box-orient: vertical;
-      -webkit-line-clamp: 3;
+      -webkit-line-clamp: 5;
       overflow-wrap: anywhere;
-      font-size: 12px;
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.4;
+      font-weight: 650;
     }
 
     .pending-card {
@@ -1824,7 +1844,7 @@
             } while (pageToken);
             return normalizeDiscoveredModels(models);
           },
-          async call({ apiKey, modelId, ancestors, systemPrompt, webSearch }) {
+          async call({ apiKey, modelId, ancestors, systemPrompt, webSearch, signal }) {
             const contents = [];
             for (const node of ancestors) {
               const role = node.author === 'user' ? 'user' : 'model';
@@ -1859,6 +1879,7 @@
                 'Content-Type': 'application/json',
                 'x-goog-api-key': apiKey
               },
+              signal,
               body: JSON.stringify(payload)
             });
 
@@ -1942,7 +1963,7 @@
             const data = await readModelCatalogResponse(response, 'OpenRouter');
             return normalizeDiscoveredModels(data.data);
           },
-          async call({ apiKey, modelId, ancestors, systemPrompt, webSearch }) {
+          async call({ apiKey, modelId, ancestors, systemPrompt, webSearch, signal }) {
             const messages = buildOpenAIMessages(ancestors, systemPrompt);
             const payload = { model: modelId, messages };
             if (webSearch) {
@@ -1956,6 +1977,7 @@
                 'Authorization': `Bearer ${apiKey}`,
                 'X-OpenRouter-Title': 'ThreadChat'
               },
+              signal,
               body: JSON.stringify(payload)
             });
 
@@ -1996,7 +2018,7 @@
             const models = Array.isArray(data.data) ? data.data : data.models;
             return normalizeDiscoveredModels(models);
           },
-          async call({ apiKey, modelId, endpoint, ancestors, systemPrompt }) {
+          async call({ apiKey, modelId, endpoint, ancestors, systemPrompt, signal }) {
             const targetUrl = (endpoint || '').trim() || 'https://api.openai.com/v1/chat/completions';
             const messages = buildOpenAIMessages(ancestors, systemPrompt);
             const headers = { 'Content-Type': 'application/json' };
@@ -2007,6 +2029,7 @@
             const res = await fetch(targetUrl, {
               method: 'POST',
               headers,
+              signal,
               body: JSON.stringify({ model: modelId, messages })
             });
 
@@ -2313,7 +2336,8 @@
         focusedId: null,
         replyingToId: null,
         editingId: null,
-        loadingParents: new Set()
+        loadingParents: new Set(),
+        replyControllers: new Map()
       };
 
       state.providerConfigs.openrouter.model = PROVIDERS.openrouter.defaultModel;
@@ -2782,6 +2806,21 @@
         safeStorage.set(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(state.notifications));
       }
 
+      function getNotificationContext(notification, post) {
+        if (notification.failed) {
+          return post.text || 'The question that requested this reply';
+        }
+        const parent = post.parentId ? state.posts[post.parentId] : null;
+        return parent?.text || 'Previous post in this thread';
+      }
+
+      function compactNotificationText(text, fallback) {
+        const compact = typeof text === 'string'
+          ? text.replace(/\s+/g, ' ').trim()
+          : '';
+        return compact || fallback;
+      }
+
       function renderNotificationsList() {
         const validNotifications = state.notifications.filter(item => state.posts[item.postId]);
         if (validNotifications.length !== state.notifications.length) {
@@ -2828,13 +2867,25 @@
           model.className = 'notification-model';
           model.textContent = notification.modelName;
 
+          const context = document.createElement('span');
+          context.className = 'notification-context';
+          const contextLabel = document.createElement('span');
+          contextLabel.className = 'notification-context-label';
+          contextLabel.textContent = 'Reply to: ';
+          context.append(contextLabel, document.createTextNode(
+            compactNotificationText(getNotificationContext(notification, post), 'Thread post')
+          ));
+
           const preview = document.createElement('span');
           preview.className = 'notification-preview';
-          preview.textContent = notification.failed
-            ? (post.error || post.text || 'The AI reply failed.')
-            : (post.text || '(Empty reply)');
+          preview.textContent = compactNotificationText(
+            notification.failed
+              ? (post.error || post.text)
+              : post.text,
+            notification.failed ? 'The AI reply failed.' : '(Empty reply)'
+          );
 
-          openButton.append(header, model, preview);
+          openButton.append(header, model, context, preview);
           openButton.addEventListener('click', () => openReplyNotification(notification.id));
           item.appendChild(openButton);
           el.notificationsList.appendChild(item);
@@ -3008,7 +3059,7 @@
         return chain.reverse();
       }
 
-      async function callActiveProvider(ancestors, modelId) {
+      async function callActiveProvider(ancestors, modelId, signal) {
         const prov = activeProvider();
         const cfg = activeConfig();
         const apiKey = (cfg.apiKey || el.apiKeyInput.value).trim();
@@ -3023,7 +3074,8 @@
           endpoint: cfg.endpoint,
           ancestors,
           systemPrompt: state.systemPrompt.trim(),
-          webSearch: prov.supportsWebSearch && state.webSearch
+          webSearch: prov.supportsWebSearch && state.webSearch,
+          signal
         });
       }
 
@@ -3113,7 +3165,12 @@
         const post = state.posts[postId];
         if (!post) return;
 
+        const existingController = state.replyControllers.get(postId);
+        if (existingController) existingController.abort();
+
         post.error = null;
+        const controller = new AbortController();
+        state.replyControllers.set(postId, controller);
         state.loadingParents.add(postId);
         render();
 
@@ -3122,7 +3179,9 @@
         let completion = null;
         try {
           const ancestors = getAncestors(postId);
-          const reply = await callActiveProvider(ancestors, modelId);
+          const reply = await callActiveProvider(ancestors, modelId, controller.signal);
+
+          if (controller.signal.aborted || !state.posts[postId]) return;
 
           const aiPost = {
             id: uid(),
@@ -3146,23 +3205,43 @@
           saveTree();
           completion = { postId: aiPost.id, modelId: aiPost.model };
         } catch (err) {
-          if (state.posts[postId]) {
+          if (controller.signal.aborted || err?.name === 'AbortError') {
+            completion = null;
+          } else if (state.posts[postId]) {
             state.posts[postId].error = err.message || 'Request failed';
             saveTree();
             completion = { postId, modelId, failed: true };
           }
         } finally {
-          state.loadingParents.delete(postId);
-          render();
-          if (completion) {
-            showReplyCompletion(completion.postId, completion.modelId, completion.failed);
+          if (state.replyControllers.get(postId) === controller) {
+            state.replyControllers.delete(postId);
+            state.loadingParents.delete(postId);
+            render();
+            if (completion) {
+              showReplyCompletion(completion.postId, completion.modelId, completion.failed);
+            }
           }
         }
+      }
+
+      function abortAllReplyRequests() {
+        for (const controller of state.replyControllers.values()) {
+          controller.abort();
+        }
+        state.replyControllers.clear();
+        state.loadingParents.clear();
       }
 
       function deleteSubtree(postId) {
         const node = state.posts[postId];
         if (!node) return;
+
+        const controller = state.replyControllers.get(postId);
+        if (controller) {
+          controller.abort();
+          state.replyControllers.delete(postId);
+          state.loadingParents.delete(postId);
+        }
 
         for (const cid of [...node.childrenIds]) {
           deleteSubtree(cid);
@@ -3387,6 +3466,7 @@
               !confirm(`Replace your current chats with ${importedCount} imported posts?`)) {
             return;
           }
+          abortAllReplyRequests();
           state.posts = normalized.posts;
           state.rootIds = normalized.rootIds;
           state.bookmarks = normalized.bookmarks;
@@ -3912,7 +3992,20 @@
           const loading = document.createElement('div');
           loading.className = 'pending-card';
           const searchingNote = prov.supportsWebSearch && state.webSearch ? ' with Web Search' : '';
-          loading.innerHTML = `<div class="spinner"></div><span>${escapeHtml(prov.label)} (${escapeHtml(activeModelId())}) is replying${searchingNote}...</span>`;
+          loading.innerHTML = `
+            <div class="spinner"></div>
+            <span>${escapeHtml(prov.label)} (${escapeHtml(activeModelId())}) is replying${searchingNote}...</span>
+            <button class="btn btn-sm cancel-ai-request-btn" type="button">Cancel</button>
+          `;
+          loading.querySelector('.cancel-ai-request-btn').addEventListener('click', () => {
+            const controller = state.replyControllers.get(post.id);
+            if (controller) {
+              controller.abort();
+              state.replyControllers.delete(post.id);
+              state.loadingParents.delete(post.id);
+              render();
+            }
+          });
           wrapper.appendChild(loading);
         }
 
@@ -4276,6 +4369,7 @@
 
       el.clearAllBtn.addEventListener('click', () => {
         if (confirm('Delete all threads and posts?')) {
+          abortAllReplyRequests();
           state.posts = {};
           state.rootIds = [];
           state.bookmarks = [];
