@@ -3934,9 +3934,6 @@
             ` : `
               ${post.text ? `
                 <div class="post-content${isExpanded ? '' : ' collapsed'}">${renderMarkdown(post.text)}</div>
-                <button class="post-expand-btn" type="button" aria-expanded="${isExpanded}">
-                  ${isExpanded ? 'Collapse message' : 'Expand message'}
-                </button>
               ` : ''}
               ${renderImageAttachments(post.attachments)}
               ${renderGroundingHtml(post.grounding)}
@@ -3975,15 +3972,6 @@
             ` : ''}
           </div>
         `;
-
-        const expandBtn = row.querySelector('.post-expand-btn');
-        if (expandBtn) {
-          expandBtn.addEventListener('click', () => {
-            if (expandedPosts.has(post.id)) expandedPosts.delete(post.id);
-            else expandedPosts.add(post.id);
-            render();
-          });
-        }
 
         if (isEditing) {
           const editTa = row.querySelector(`#edit-box-${post.id}`);
@@ -4108,6 +4096,43 @@
         }
 
         wrapper.appendChild(row);
+
+        const postContent = row.querySelector('.post-content');
+        if (postContent) {
+          requestAnimationFrame(() => {
+            if (!postContent.isConnected) return;
+            const expanded = expandedPosts.has(post.id);
+            postContent.classList.remove('collapsed');
+            const contentStyle = getComputedStyle(postContent);
+            const fontSize = parseFloat(contentStyle.fontSize) || 15;
+            const lineHeight = parseFloat(contentStyle.lineHeight) || (fontSize * 1.5);
+            const isLong = postContent.scrollHeight > (lineHeight * 2) + 2;
+            postContent.classList.toggle('collapsed', isLong && !expanded);
+
+            if (!isLong) {
+              postContent.nextElementSibling?.matches('.post-expand-btn')
+                && postContent.nextElementSibling.remove();
+              return;
+            }
+
+            let expandBtn = postContent.nextElementSibling?.matches('.post-expand-btn')
+              ? postContent.nextElementSibling
+              : null;
+            if (!expandBtn) {
+              expandBtn = document.createElement('button');
+              expandBtn.type = 'button';
+              expandBtn.className = 'post-expand-btn';
+              postContent.insertAdjacentElement('afterend', expandBtn);
+            }
+            expandBtn.textContent = expanded ? 'Collapse message' : 'Expand message';
+            expandBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+            expandBtn.onclick = () => {
+              if (expandedPosts.has(post.id)) expandedPosts.delete(post.id);
+              else expandedPosts.add(post.id);
+              render();
+            };
+          });
+        }
 
         if (state.replyingToId === post.id) {
           let attachments = replyDraftAttachments.get(post.id);
