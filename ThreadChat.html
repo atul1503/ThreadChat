@@ -750,18 +750,15 @@
       -webkit-line-clamp: 5;
     }
 
-    .post-expand-btn {
-      display: inline-flex;
-      align-items: center;
-      margin: 6px 0 2px;
-      padding: 2px 0;
-      border: 0;
-      background: transparent;
-      color: var(--accent);
-      font: inherit;
-      font-size: 12px;
-      font-weight: 700;
+    .post-content.collapsible,
+    .post-content.expanded {
       cursor: pointer;
+    }
+
+    .post-content.collapsible:not(.collapsed):hover,
+    .post-content.expanded:hover {
+      border-radius: 6px;
+      background: rgba(29, 155, 240, 0.04);
     }
 
     .markdown-table-wrap {
@@ -4108,25 +4105,20 @@
             const lineHeight = parseFloat(contentStyle.lineHeight) || (fontSize * 1.5);
             const isLong = postContent.scrollHeight > (lineHeight * 5) + 2;
             postContent.classList.toggle('collapsed', isLong && !expanded);
+            postContent.classList.toggle('collapsible', isLong);
+            postContent.classList.toggle('expanded', isLong && expanded);
 
             if (!isLong) {
-              postContent.nextElementSibling?.matches('.post-expand-btn')
-                && postContent.nextElementSibling.remove();
+              postContent.onclick = null;
+              postContent.title = '';
               return;
             }
 
-            let expandBtn = postContent.nextElementSibling?.matches('.post-expand-btn')
-              ? postContent.nextElementSibling
-              : null;
-            if (!expandBtn) {
-              expandBtn = document.createElement('button');
-              expandBtn.type = 'button';
-              expandBtn.className = 'post-expand-btn';
-              postContent.insertAdjacentElement('afterend', expandBtn);
-            }
-            expandBtn.textContent = expanded ? 'Collapse message' : 'Expand message';
-            expandBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-            expandBtn.onclick = () => {
+            postContent.title = expanded ? 'Click to collapse message' : 'Click to expand message';
+            postContent.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+            postContent.onclick = event => {
+              if (event.target.closest('a, button, textarea, input, select')) return;
+              if (window.getSelection()?.toString()) return;
               if (expandedPosts.has(post.id)) expandedPosts.delete(post.id);
               else expandedPosts.add(post.id);
               render();
