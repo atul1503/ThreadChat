@@ -557,6 +557,28 @@
       border-radius: 10px;
     }
 
+    .attachment-preview-item.text-file {
+      width: auto;
+      min-width: 116px;
+      max-width: 220px;
+      height: 64px;
+      padding: 8px 28px 8px 8px;
+      display: flex;
+      align-items: center;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 11px;
+      overflow: hidden;
+    }
+
+    .attachment-preview-item.text-file .text-file-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     .attachment-remove-btn {
       position: absolute;
       top: -6px;
@@ -585,6 +607,17 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       object-fit: contain;
+    }
+
+    .post-text-attachment {
+      max-width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      overflow-wrap: anywhere;
     }
     /* Posts & Threads */
     .feed {
@@ -707,6 +740,28 @@
       cursor: text;
       user-select: text;
       -webkit-user-select: text;
+    }
+
+    .post-content.collapsed {
+      display: -webkit-box;
+      max-height: 3.2em;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
+
+    .post-expand-btn {
+      display: inline-flex;
+      align-items: center;
+      margin: 6px 0 2px;
+      padding: 2px 0;
+      border: 0;
+      background: transparent;
+      color: var(--accent);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
     }
 
     .markdown-table-wrap {
@@ -1691,62 +1746,113 @@
       const memoryStorage = {};
       const rootAttachments = [];
       const replyDraftAttachments = new Map();
+      const expandedPosts = new Set();
 
       function renderAttachmentPreviews(container, attachments) {
         container.innerHTML = '';
         container.hidden = attachments.length === 0;
         attachments.forEach((attachment, index) => {
           const item = document.createElement('div');
-          item.className = 'attachment-preview-item';
-
-          const image = document.createElement('img');
-          image.src = attachment.dataUrl;
-          image.alt = 'Attached image preview';
+          if (attachment.type === 'text') {
+            item.className = 'attachment-preview-item text-file';
+            const name = document.createElement('span');
+            name.className = 'text-file-name';
+            name.title = attachment.name || 'Text file';
+            name.textContent = `TXT · ${attachment.name || 'Text file'} (${formatFileSize(attachment.size)})`;
+            item.appendChild(name);
+          } else {
+            item.className = 'attachment-preview-item';
+            const image = document.createElement('img');
+            image.src = attachment.dataUrl;
+            image.alt = 'Attached image preview';
+            item.appendChild(image);
+          }
 
           const removeButton = document.createElement('button');
           removeButton.className = 'attachment-remove-btn';
           removeButton.type = 'button';
-          removeButton.setAttribute('aria-label', 'Remove image attachment');
+          removeButton.setAttribute('aria-label', 'Remove attachment');
           removeButton.textContent = '×';
           removeButton.addEventListener('click', () => {
             attachments.splice(index, 1);
             renderAttachmentPreviews(container, attachments);
           });
 
-          item.append(image, removeButton);
+          item.appendChild(removeButton);
           container.appendChild(item);
         });
       }
 
-      function openImagePicker(textarea, attachments, previewContainer) {
+      function formatFileSize(bytes) {
+        const size = typeof bytes === 'number' ? bytes : 0;
+        if (size < 1024) return `${size} B`;
+        if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+        return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+      }
+
+      function openAttachmentPicker(textarea, attachments, previewContainer) {
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = 'image/*';
+        input.accept = 'image/*,.txt,text/plain,.md,text/markdown,.csv,text/csv,.json,application/json';
+        input.multiple = true;
 
         input.addEventListener('change', function(e) {
-          const file = e.target.files && e.target.files[0];
-          if (!file) return;
-          if (!file.type || !file.type.startsWith('image/')) {
-            showGlobalError('Please choose an image file.');
-            return;
-          }
-
-          const reader = new FileReader();
-          reader.onload = function(e) {
-            const dataUrl = e.target.result;
-            if (typeof dataUrl !== 'string') {
-              showGlobalError('Could not read the selected image.');
-              return;
+          const files = Array.from(e.target.files || []);
+          for (const file of files) {
+            if (file.size > 2 * 1024 * 1024) {
+              showGlobalError(`${file.name} is larger than 2 MB. Split it into smaller text files for a more reliable provider request.`);
+              continue;
             }
-            attachments.push({ dataUrl, mimeType: file.type });
-            renderAttachmentPreviews(previewContainer, attachments);
-            textarea.focus();
-          };
 
-          reader.onerror = function() {
-            showGlobalError('Could not read the selected image.');
-          };
-          reader.readAsDataURL(file);
+            const isImage = file.type && file.type.startsWith('image/');
+            const isText = file.type.startsWith('text/') ||
+              ['.txt', '.md', '.csv', '.json'].some(ext => file.name.toLowerCase().endsWith(ext)) ||
+              file.type === 'application/json';
+            if (!isImage && !isText) {
+              showGlobalError(`Unsupported file: ${file.name}. Choose an image or text file.`);
+              continue;
+            }
+
+            if (isImage) {
+              const reader = new FileReader();
+              reader.onload = function(event) {
+                const dataUrl = event.target.result;
+                if (typeof dataUrl !== 'string') {
+                  showGlobalError('Could not read the selected image.');
+                  return;
+                }
+                attachments.push({ type: 'image', dataUrl, mimeType: file.type });
+                renderAttachmentPreviews(previewContainer, attachments);
+                textarea.focus();
+              };
+              reader.onerror = function() {
+                showGlobalError(`Could not read ${file.name}.`);
+              };
+              reader.readAsDataURL(file);
+            } else {
+              const reader = new FileReader();
+              reader.onload = function(event) {
+                const text = event.target.result;
+                if (typeof text !== 'string') {
+                  showGlobalError(`Could not read ${file.name}.`);
+                  return;
+                }
+                attachments.push({
+                  type: 'text',
+                  name: file.name,
+                  mimeType: file.type || 'text/plain',
+                  size: file.size,
+                  text
+                });
+                renderAttachmentPreviews(previewContainer, attachments);
+                textarea.focus();
+              };
+              reader.onerror = function() {
+                showGlobalError(`Could not read ${file.name}.`);
+              };
+              reader.readAsText(file);
+            }
+          }
         });
 
         input.click();
@@ -1756,7 +1862,7 @@
       const composerTextarea = document.getElementById('rootInput');
       if (rootImageUploadBtn && composerTextarea) {
         rootImageUploadBtn.addEventListener('click', () => {
-          openImagePicker(composerTextarea, rootAttachments, el.rootAttachmentPreview);
+          openAttachmentPicker(composerTextarea, rootAttachments, el.rootAttachmentPreview);
         });
       }
       let storageBlocked = false;
@@ -2204,14 +2310,40 @@
         };
       }
 
+      function normalizeTextAttachment(attachment) {
+        if (!attachment || attachment.type !== 'text' ||
+            typeof attachment.text !== 'string') return null;
+        return {
+          type: 'text',
+          name: typeof attachment.name === 'string' ? attachment.name : 'Text file.txt',
+          mimeType: typeof attachment.mimeType === 'string' ? attachment.mimeType : 'text/plain',
+          size: typeof attachment.size === 'number' ? attachment.size : new Blob([attachment.text]).size,
+          text: attachment.text
+        };
+      }
+
       function getImageAttachments(attachments) {
         return Array.isArray(attachments)
           ? attachments.map(normalizeImageAttachment).filter(Boolean)
           : [];
       }
 
+      function getTextAttachments(attachments) {
+        return Array.isArray(attachments)
+          ? attachments.map(normalizeTextAttachment).filter(Boolean)
+          : [];
+      }
+
+      function formatTextAttachments(attachments) {
+        return getTextAttachments(attachments).map(attachment =>
+          `<file name="${escapeHtml(attachment.name)}" type="${escapeHtml(attachment.mimeType)}">\n${attachment.text}\n</file>`
+        ).join('\n\n');
+      }
+
       function buildGeminiParts(text, attachments) {
         const textParts = parseUploadedImages(text).filter(part => part.dataUrl || part.text);
+        const textFiles = formatTextAttachments(attachments);
+        if (textFiles) textParts.push({ text: `Uploaded text files:\n${textFiles}` });
         const imageParts = getImageAttachments(attachments).map(attachment => ({
           inline_data: { mime_type: attachment.mimeType, data: attachment.data }
         }));
@@ -2223,7 +2355,13 @@
       function buildOpenAIContent(text, attachments) {
         const parts = parseUploadedImages(text).filter(part => part.dataUrl || part.text);
         const images = getImageAttachments(attachments);
-        if (!parts.some(part => part.dataUrl) && images.length === 0) return text;
+        const textFiles = formatTextAttachments(attachments);
+        if (textFiles) parts.push({ text: `Uploaded text files:\n${textFiles}` });
+        if (!parts.some(part => part.dataUrl) && images.length === 0) {
+          return textFiles
+            ? [text, `Uploaded text files:\n${textFiles}`].filter(Boolean).join('\n\n')
+            : text;
+        }
         return parts.map(part => part.dataUrl
           ? { type: 'image_url', image_url: { url: part.dataUrl } }
           : { type: 'text', text: part.text })
@@ -3096,7 +3234,8 @@
       async function createPostAndReply(text, parentId = null, attachments = []) {
         const clean = text.trim();
         const cleanAttachments = getImageAttachments(attachments)
-          .map(attachment => ({ dataUrl: attachment.dataUrl, mimeType: attachment.mimeType }));
+          .map(attachment => ({ type: 'image', dataUrl: attachment.dataUrl, mimeType: attachment.mimeType }))
+          .concat(getTextAttachments(attachments));
         if (!clean && cleanAttachments.length === 0) return;
 
         syncApiKeyFromInput();
@@ -3146,7 +3285,8 @@
           text: clean,
           rawParts: [{ text: clean }],
           attachments: getImageAttachments(original.attachments)
-            .map(attachment => ({ dataUrl: attachment.dataUrl, mimeType: attachment.mimeType })),
+            .map(attachment => ({ type: 'image', dataUrl: attachment.dataUrl, mimeType: attachment.mimeType }))
+            .concat(getTextAttachments(original.attachments)),
           createdAt: Date.now(),
           editedFromId: original.id,
           childrenIds: [],
@@ -3413,7 +3553,8 @@
             text,
             rawParts: Array.isArray(val.rawParts) && val.rawParts.length > 0 ? val.rawParts : null,
             attachments: getImageAttachments(val.attachments)
-              .map(attachment => ({ dataUrl: attachment.dataUrl, mimeType: attachment.mimeType })),
+              .map(attachment => ({ type: 'image', dataUrl: attachment.dataUrl, mimeType: attachment.mimeType }))
+              .concat(getTextAttachments(val.attachments)),
             grounding: (val.grounding && typeof val.grounding === 'object') ? {
               queries: Array.isArray(val.grounding.queries) ? val.grounding.queries.filter(q => typeof q === 'string') : [],
               sources: Array.isArray(val.grounding.sources)
@@ -3669,10 +3810,15 @@
 
       function renderImageAttachments(attachments) {
         const images = getImageAttachments(attachments);
-        if (images.length === 0) return '';
-        return `<div class="post-attachments">${images.map(image =>
+        const textFiles = getTextAttachments(attachments);
+        if (images.length === 0 && textFiles.length === 0) return '';
+        const imageHtml = images.map(image =>
           `<img class="post-attachment-image" src="${escapeHtml(image.dataUrl)}" alt="Attached image" />`
-        ).join('')}</div>`;
+        ).join('');
+        const textHtml = textFiles.map(file =>
+          `<div class="post-text-attachment">📄 ${escapeHtml(file.name)} · ${escapeHtml(formatFileSize(file.size))}</div>`
+        ).join('');
+        return `<div class="post-attachments">${imageHtml}${textHtml}</div>`;
       }
 
       function renderGroundingHtml(grounding) {
@@ -3755,6 +3901,7 @@
         const postBookmarked = isBookmarked(post.id);
         const isGrounded = Boolean(post.grounding && (post.grounding.queries?.length || post.grounding.sources?.length));
         const prov = activeProvider();
+        const isExpanded = expandedPosts.has(post.id);
 
         row.innerHTML = `
           <div class="post-gutter">
@@ -3785,7 +3932,12 @@
                 </div>
               </div>
             ` : `
-              ${post.text ? `<div class="post-content">${renderMarkdown(post.text)}</div>` : ''}
+              ${post.text ? `
+                <div class="post-content${isExpanded ? '' : ' collapsed'}">${renderMarkdown(post.text)}</div>
+                <button class="post-expand-btn" type="button" aria-expanded="${isExpanded}">
+                  ${isExpanded ? 'Collapse message' : 'Expand message'}
+                </button>
+              ` : ''}
               ${renderImageAttachments(post.attachments)}
               ${renderGroundingHtml(post.grounding)}
             `}
@@ -3823,6 +3975,15 @@
             ` : ''}
           </div>
         `;
+
+        const expandBtn = row.querySelector('.post-expand-btn');
+        if (expandBtn) {
+          expandBtn.addEventListener('click', () => {
+            if (expandedPosts.has(post.id)) expandedPosts.delete(post.id);
+            else expandedPosts.add(post.id);
+            render();
+          });
+        }
 
         if (isEditing) {
           const editTa = row.querySelector(`#edit-box-${post.id}`);
@@ -3914,7 +4075,7 @@
             const previewContainer = document.getElementById(`reply-attachment-preview-${post.id}`);
             const attachments = replyDraftAttachments.get(post.id);
             if (box && previewContainer && attachments) {
-              openImagePicker(box, attachments, previewContainer);
+              openAttachmentPicker(box, attachments, previewContainer);
             }
           });
 
@@ -3985,7 +4146,7 @@
             createPostAndReply(ta.value, post.id, postAttachments);
           };
           inline.querySelector('.attach-image-btn').addEventListener('click', () => {
-            openImagePicker(ta, attachments, previewContainer);
+            openAttachmentPicker(ta, attachments, previewContainer);
           });
           inline.querySelector('.send-reply-btn').addEventListener('click', send);
           inline.querySelector('.cancel-reply-btn').addEventListener('click', () => {
