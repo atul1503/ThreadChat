@@ -744,10 +744,10 @@
 
     .post-content.collapsed {
       display: -webkit-box;
-      max-height: 3.2em;
+      max-height: 7.5em;
       overflow: hidden;
       -webkit-box-orient: vertical;
-      -webkit-line-clamp: 2;
+      -webkit-line-clamp: 5;
     }
 
     .post-expand-btn {
@@ -4106,7 +4106,7 @@
             const contentStyle = getComputedStyle(postContent);
             const fontSize = parseFloat(contentStyle.fontSize) || 15;
             const lineHeight = parseFloat(contentStyle.lineHeight) || (fontSize * 1.5);
-            const isLong = postContent.scrollHeight > (lineHeight * 2) + 2;
+            const isLong = postContent.scrollHeight > (lineHeight * 5) + 2;
             postContent.classList.toggle('collapsed', isLong && !expanded);
 
             if (!isLong) {
