@@ -919,6 +919,16 @@
       overflow: hidden;
     }
 
+    .bookmark-item.active {
+      border: 2px solid var(--accent);
+      background: rgba(29, 155, 240, 0.14);
+      box-shadow: 0 0 0 1px rgba(29, 155, 240, 0.18);
+    }
+
+    .bookmark-item.active .bookmark-open-btn {
+      padding: 9px;
+    }
+
     .bookmark-open-btn {
       flex: 1;
       min-width: 0;
@@ -2945,15 +2955,19 @@
 
           const item = document.createElement('div');
           item.className = 'bookmark-item';
+          if (state.focusedId === post.id) {
+            item.classList.add('active');
+          }
 
           const openButton = document.createElement('button');
           openButton.type = 'button';
           openButton.className = 'bookmark-open-btn';
           openButton.title = 'Open bookmarked post';
+          openButton.setAttribute('aria-current', state.focusedId === post.id ? 'true' : 'false');
 
           const kind = document.createElement('span');
           kind.className = 'bookmark-kind';
-          kind.textContent = 'Post';
+          kind.textContent = state.focusedId === post.id ? 'Viewing now' : 'Post';
           const preview = document.createElement('span');
           preview.className = 'bookmark-preview';
           preview.textContent = post.text || (post.attachments && post.attachments.length ? 'Image attachment' : '(Empty post)');
