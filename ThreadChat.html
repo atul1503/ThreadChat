@@ -1542,6 +1542,24 @@
             </label>
             <div id="webSearchHint" class="hint" style="margin-top:3px;">Lets the model search the live web &amp; cite sources.</div>
           </div>
+          <div id="searchSourceWrap">
+            <label for="searchProviderSelect">Web Search Source</label>
+            <select id="searchProviderSelect">
+              <!-- Options are generated from SEARCH_PROVIDERS in JS.
+                   To add/remove a search provider, edit that registry only. -->
+            </select>
+            <div class="hint" style="margin-top:3px;">Client-side sources run in your browser and add results to the prompt — no per-search charge from your chat provider.</div>
+          </div>
+          <div id="searchKeyWrap" style="display:none;">
+            <label id="searchApiKeyLabel" for="searchApiKeyInput">Search API Key</label>
+            <input id="searchApiKeyInput" type="password" placeholder="Paste search API key..." autocomplete="off" />
+            <div class="row" style="margin-top:6px;">
+              <button id="toggleSearchKeyBtn" class="btn btn-sm" type="button">Show</button>
+              <button id="saveSearchKeyBtn" class="btn btn-primary btn-sm" type="button">Save</button>
+              <button id="clearSearchKeyBtn" class="btn btn-sm" type="button">Clear</button>
+            </div>
+            <div id="searchKeyHint" class="hint" style="margin-top:3px;"></div>
+          </div>
           <div>
             <label for="systemPromptInput">System Instruction</label>
             <textarea id="systemPromptInput" class="settings-input" rows="3"
@@ -1889,7 +1907,9 @@
         ACTIVE_POST: 'threadchat_active_post',
         BACKGROUND_NOTIFICATIONS: 'threadchat_background_notifications',
         NOTIFICATIONS: 'threadchat_reply_notifications_v1',
-        SIDEBAR_COLLAPSED: 'threadchat_sidebar_collapsed'
+        SIDEBAR_COLLAPSED: 'threadchat_sidebar_collapsed',
+        SEARCH_PROVIDER: 'threadchat_search_provider',
+        SEARCH_CONFIGS: 'threadchat_search_configs_v1'
       };
       const ALL_STORAGE_KEYS = Object.values(STORAGE_KEYS);
 
@@ -2499,6 +2519,187 @@
         }
       };
 
+      // =========================================================================
+      // CLIENT-SIDE WEB SEARCH PROVIDERS (generic registry)
+      // =========================================================================
+      // Each entry is one search backend implementation. To add a new
+      // provider later, add an entry here with a search() that resolves
+      // to [{ title, url, snippet }] — nothing else in the app changes.
+      // API keys are NEVER stored in this registry or anywhere in code;
+      // they live only in the Config UI and are persisted separately
+      // (see loadSearchConfigs / STORAGE_KEYS.SEARCH_CONFIGS).
+      // These search from the browser and inject results into the prompt,
+      // so web search works with every chat provider without paying the
+      // provider's per-search fee (e.g. OpenRouter's web_search plugin).
+      const SEARCH_PROVIDERS = {
+        langsearch: {
+          id: 'langsearch',
+          label: 'LangSearch',
+          menuLabel: 'LangSearch (free daily allowance)',
+          requiresKey: true,
+          keyPlaceholder: 'Paste your LangSearch API key...',
+          keyHint: 'Free plan with a daily token allowance — get a key at langsearch.com/dashboard',
+          async search(query, { apiKey, signal, maxResults }) {
+            const res = await fetch('https://api.langsearch.com/v1/web-search', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${apiKey}`
+              },
+              body: JSON.stringify({
+                query,
+                count: maxResults,
+                contents: { text: { maxCharacters: 1200 } },
+                freshness: 'noLimit'
+              }),
+              signal
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              throw new Error(data.message || `HTTP ${res.status} ${res.statusText}`);
+            }
+            const pages = data?.data?.webPages?.value;
+            if (!Array.isArray(pages)) return [];
+            return pages
+              .map(p => ({
+                title: typeof p.name === 'string' ? p.name : '',
+                url: typeof p.url === 'string' ? p.url : '',
+                snippet: String(p.text || p.snippet || '')
+                  .replace(/\s+/g, ' ').trim().slice(0, 600)
+              }))
+              .filter(r => r.url);
+          }
+        },
+        wikipedia: {
+          id: 'wikipedia',
+          label: 'Wikipedia',
+          menuLabel: 'Wikipedia (free, no key)',
+          requiresKey: false,
+          keyPlaceholder: '',
+          keyHint: 'No key needed — searches Wikipedia only.',
+          async search(query, { signal, maxResults }) {
+            const url = new URL('https://en.wikipedia.org/w/api.php');
+            url.searchParams.set('action', 'query');
+            url.searchParams.set('generator', 'search');
+            url.searchParams.set('gsrsearch', query);
+            url.searchParams.set('gsrlimit', String(maxResults));
+            url.searchParams.set('prop', 'extracts|info');
+            url.searchParams.set('inprop', 'url');
+            url.searchParams.set('exintro', '1');
+            url.searchParams.set('explaintext', '1');
+            url.searchParams.set('exsentences', '3');
+            url.searchParams.set('format', 'json');
+            url.searchParams.set('origin', '*');
+            const res = await fetch(url.href, { signal });
+            const data = await readModelCatalogResponse(res, 'Wikipedia');
+            const pages = data?.query?.pages ? Object.values(data.query.pages) : [];
+            pages.sort((a, b) => (a.index ?? 999) - (b.index ?? 999));
+            return pages
+              .map(p => ({
+                title: typeof p.title === 'string' ? p.title : '',
+                url: typeof p.fullurl === 'string' ? p.fullurl : '',
+                snippet: typeof p.extract === 'string'
+                  ? p.extract.replace(/\s+/g, ' ').trim().slice(0, 600)
+                  : ''
+              }))
+              .filter(r => r.url);
+          }
+        },
+        tavily: {
+          id: 'tavily',
+          label: 'Tavily',
+          menuLabel: 'Tavily (free 1,000 searches/mo)',
+          requiresKey: true,
+          keyPlaceholder: 'tvly-...',
+          keyHint: 'Free 1,000 searches/month, no credit card — get a key at app.tavily.com',
+          async search(query, { apiKey, signal, maxResults }) {
+            const res = await fetch('https://api.tavily.com/search', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${apiKey}`
+              },
+              body: JSON.stringify({
+                query,
+                search_depth: 'basic',
+                max_results: maxResults,
+                include_answer: false
+              }),
+              signal
+            });
+            const data = await readModelCatalogResponse(res, 'Tavily');
+            const results = Array.isArray(data.results) ? data.results : [];
+            return results
+              .map(r => ({
+                title: typeof r.title === 'string' ? r.title : '',
+                url: typeof r.url === 'string' ? r.url : '',
+                snippet: typeof r.content === 'string'
+                  ? r.content.replace(/\s+/g, ' ').trim().slice(0, 600)
+                  : ''
+              }))
+              .filter(r => r.url);
+          }
+        },
+        exa: {
+          id: 'exa',
+          label: 'Exa',
+          menuLabel: 'Exa (free $10 credits/mo)',
+          requiresKey: true,
+          keyPlaceholder: 'Paste your Exa API key...',
+          keyHint: 'Free $10 credits/month, no credit card — get a key at dashboard.exa.ai',
+          async search(query, { apiKey, signal, maxResults }) {
+            const res = await fetch('https://api.exa.ai/search', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-api-key': apiKey
+              },
+              body: JSON.stringify({
+                query,
+                type: 'fast',
+                numResults: maxResults
+                // Note: no contents.text here — Exa bills page contents
+                // separately; highlights come back with search results.
+              }),
+              signal
+            });
+            const data = await readModelCatalogResponse(res, 'Exa');
+            const results = Array.isArray(data.results) ? data.results : [];
+            return results
+              .map(r => {
+                const highlights = Array.isArray(r.highlights) ? r.highlights.join(' ') : '';
+                const text = highlights || (typeof r.summary === 'string' ? r.summary : '');
+                return {
+                  title: typeof r.title === 'string' ? r.title : '',
+                  url: typeof r.url === 'string' ? r.url : '',
+                  snippet: text.replace(/\s+/g, ' ').trim().slice(0, 600)
+                };
+              })
+              .filter(r => r.url);
+          }
+        }
+      };
+
+      function loadSearchConfigs() {
+        const defaults = Object.fromEntries(
+          Object.keys(SEARCH_PROVIDERS).map(id => [id, { apiKey: '' }])
+        );
+        try {
+          const saved = JSON.parse(safeStorage.get(STORAGE_KEYS.SEARCH_CONFIGS) || 'null');
+          if (saved && typeof saved === 'object') {
+            for (const pid of Object.keys(defaults)) {
+              if (saved[pid] && typeof saved[pid] === 'object' &&
+                  typeof saved[pid].apiKey === 'string') {
+                defaults[pid].apiKey = saved[pid].apiKey;
+              }
+            }
+          }
+        } catch (e) {
+          console.warn('Could not parse search configs:', e);
+        }
+        return defaults;
+      }
+
       async function readModelCatalogResponse(response, providerName) {
         let data = null;
         try {
@@ -2813,6 +3014,11 @@
         modelCatalogVersions: Object.fromEntries(Object.keys(PROVIDERS).map(id => [id, 0])),
         systemPrompt: savedPrompt === null ? DEFAULT_SYSTEM_PROMPT : savedPrompt,
         webSearch: safeStorage.get(STORAGE_KEYS.WEB_SEARCH) === '1',
+        searchProvider: (() => {
+          const saved = safeStorage.get(STORAGE_KEYS.SEARCH_PROVIDER);
+          return saved === 'auto' || SEARCH_PROVIDERS[saved] ? saved : 'auto';
+        })(),
+        searchConfigs: loadSearchConfigs(),
         backgroundNotifications: safeStorage.get(STORAGE_KEYS.BACKGROUND_NOTIFICATIONS) === '1',
         sidebarCollapsed: safeStorage.get(STORAGE_KEYS.SIDEBAR_COLLAPSED) === '1',
         mobileSidebarOpen: false,
@@ -2901,6 +3107,14 @@
         webSearchHint: document.getElementById('webSearchHint'),
         webSearchChkTop: document.getElementById('webSearchChkTop'),
         webSearchPill: document.getElementById('webSearchPill'),
+        searchProviderSelect: document.getElementById('searchProviderSelect'),
+        searchKeyWrap: document.getElementById('searchKeyWrap'),
+        searchApiKeyLabel: document.getElementById('searchApiKeyLabel'),
+        searchApiKeyInput: document.getElementById('searchApiKeyInput'),
+        toggleSearchKeyBtn: document.getElementById('toggleSearchKeyBtn'),
+        saveSearchKeyBtn: document.getElementById('saveSearchKeyBtn'),
+        clearSearchKeyBtn: document.getElementById('clearSearchKeyBtn'),
+        searchKeyHint: document.getElementById('searchKeyHint'),
         backgroundNotificationsChk: document.getElementById('backgroundNotificationsChk'),
         backgroundNotificationsHint: document.getElementById('backgroundNotificationsHint'),
         systemPromptInput: document.getElementById('systemPromptInput'),
@@ -2956,6 +3170,10 @@
 
       function saveProviderConfigs() {
         safeStorage.set(STORAGE_KEYS.PROVIDER_CONFIGS, JSON.stringify(state.providerConfigs));
+      }
+
+      function saveSearchConfigs() {
+        safeStorage.set(STORAGE_KEYS.SEARCH_CONFIGS, JSON.stringify(state.searchConfigs));
       }
 
       function getModelCatalogStatus(providerId) {
@@ -3244,14 +3462,50 @@
 
       function syncWebSearchUI() {
         const prov = activeProvider();
-        const supported = prov.supportsWebSearch;
+        const clientSearch = SEARCH_PROVIDERS[state.searchProvider] || null;
+        const supported = clientSearch ? true : prov.supportsWebSearch;
         el.webSearchChkSidebar.disabled = !supported;
         el.webSearchChkTop.disabled = !supported;
         el.webSearchChkSidebar.checked = supported && state.webSearch;
         el.webSearchChkTop.checked = supported && state.webSearch;
         el.webSearchPill.classList.toggle('active', supported && state.webSearch);
         el.webSearchPill.classList.toggle('disabled', !supported);
-        el.webSearchHint.textContent = prov.webSearchHint;
+        el.webSearchHint.textContent = clientSearch
+          ? `${clientSearch.label} search runs in your browser on its free tier; results are added to the prompt. No per-search charge from your chat provider.`
+          : prov.webSearchHint;
+        syncSearchSourceUI();
+      }
+
+      let searchOptionsBuilt = false;
+      function populateSearchProviderOptions() {
+        if (searchOptionsBuilt) return;
+        searchOptionsBuilt = true;
+        el.searchProviderSelect.replaceChildren();
+        const autoOpt = document.createElement('option');
+        autoOpt.value = 'auto';
+        autoOpt.textContent = 'Auto — provider native (Gemini / OpenRouter)';
+        el.searchProviderSelect.appendChild(autoOpt);
+        for (const sp of Object.values(SEARCH_PROVIDERS)) {
+          const opt = document.createElement('option');
+          opt.value = sp.id;
+          opt.textContent = sp.menuLabel || sp.label;
+          el.searchProviderSelect.appendChild(opt);
+        }
+      }
+
+      function syncSearchSourceUI() {
+        populateSearchProviderOptions();
+        const sp = SEARCH_PROVIDERS[state.searchProvider] || null;
+        el.searchProviderSelect.value = state.searchProvider;
+        el.searchKeyWrap.style.display = sp && sp.requiresKey ? 'block' : 'none';
+        if (sp) {
+          el.searchApiKeyLabel.textContent = `${sp.label} API Key`;
+          el.searchApiKeyInput.placeholder = sp.keyPlaceholder || 'Paste API key...';
+          el.searchApiKeyInput.value = state.searchConfigs[state.searchProvider]?.apiKey || '';
+          el.searchApiKeyInput.type = 'password';
+          el.toggleSearchKeyBtn.textContent = 'Show';
+          el.searchKeyHint.textContent = sp.keyHint || '';
+        }
       }
 
       function setWebSearchEnabled(enabled) {
@@ -3642,6 +3896,18 @@
         return chain.reverse();
       }
 
+      function buildSearchContextBlock(query, sourceLabel, results) {
+        const lines = [
+          `Web search results for "${query}" (retrieved just now via ${sourceLabel}).`,
+          'Use these facts if relevant and cite sources inline like [1], [2] using the numbering below. If they are irrelevant, ignore them.'
+        ];
+        results.forEach((r, i) => {
+          lines.push(`\n[${i + 1}] ${r.title || r.url} — ${r.url}`);
+          if (r.snippet) lines.push(r.snippet);
+        });
+        return lines.join('\n');
+      }
+
       async function callActiveProvider(ancestors, modelId, signal) {
         const prov = activeProvider();
         const cfg = activeConfig();
@@ -3651,15 +3917,58 @@
           throw new Error(`Please paste your ${prov.label} API key in Config first.`);
         }
 
-        return await prov.call({
+        // Client-side search source chosen: search from the browser and
+        // inject results into the prompt. Provider-native search stays
+        // OFF in this mode so e.g. OpenRouter never charges per search.
+        const clientSearch = state.webSearch && state.searchProvider !== 'auto'
+          ? SEARCH_PROVIDERS[state.searchProvider]
+          : null;
+        let systemPrompt = state.systemPrompt.trim();
+        let searchGrounding = null;
+
+        if (clientSearch) {
+          const lastUserPost = [...ancestors].reverse().find(n => n.author === 'user');
+          const searchQuery = (lastUserPost?.text || '')
+            .replace(/\s+/g, ' ').trim().slice(0, 400);
+          const searchKey = (state.searchConfigs[state.searchProvider]?.apiKey || '').trim();
+          if (searchQuery && (!clientSearch.requiresKey || searchKey)) {
+            try {
+              const results = await clientSearch.search(searchQuery, {
+                apiKey: searchKey,
+                signal,
+                maxResults: 5
+              });
+              if (results.length) {
+                systemPrompt += '\n\n' +
+                  buildSearchContextBlock(searchQuery, clientSearch.label, results);
+                searchGrounding = {
+                  queries: [searchQuery],
+                  sources: results.map(r => ({ title: r.title || r.url, uri: r.url }))
+                };
+              }
+            } catch (err) {
+              if (err?.name === 'AbortError') throw err;
+              console.warn('Client web search failed:', err);
+              showGlobalError(`Web search (${clientSearch.label}) failed: ${err.message || err}. Continuing without search results.`);
+            }
+          } else if (searchQuery && clientSearch.requiresKey) {
+            showGlobalError(`Web search is set to ${clientSearch.label} but no search API key is saved. Add one in Config → Web Search Source. Continuing without search results.`);
+          }
+        }
+
+        const reply = await prov.call({
           apiKey,
           modelId,
           endpoint: cfg.endpoint,
           ancestors,
-          systemPrompt: state.systemPrompt.trim(),
-          webSearch: prov.supportsWebSearch && state.webSearch,
+          systemPrompt,
+          webSearch: !clientSearch && prov.supportsWebSearch && state.webSearch,
           signal
         });
+        if (searchGrounding && !reply.grounding) {
+          reply.grounding = searchGrounding;
+        }
+        return reply;
       }
 
       async function createPostAndReply(text, parentId = null, attachments = []) {
@@ -3875,7 +4184,8 @@
             provider: state.provider,
             providerConfigs: safeConfigs,
             systemPrompt: state.systemPrompt,
-            webSearch: state.webSearch
+            webSearch: state.webSearch,
+            searchProvider: state.searchProvider
           },
           bookmarks: state.bookmarks,
           rootIds: state.rootIds.filter(id => Boolean(state.posts[id])),
@@ -4118,6 +4428,11 @@
           } else if (typeof s.googleSearch === 'boolean') {
             setWebSearchEnabled(s.googleSearch);
           }
+          if (typeof s.searchProvider === 'string' &&
+              (s.searchProvider === 'auto' || SEARCH_PROVIDERS[s.searchProvider])) {
+            state.searchProvider = s.searchProvider;
+            safeStorage.set(STORAGE_KEYS.SEARCH_PROVIDER, state.searchProvider);
+          }
           renderProviderControls();
         }
 
@@ -4255,7 +4570,10 @@
       function renderGroundingHtml(grounding) {
         if (!grounding) return '';
         const queries = Array.isArray(grounding.queries) ? grounding.queries : [];
-        const sources = Array.isArray(grounding.sources) ? grounding.sources : [];
+        // Defense in depth: never render non-http(s) source URLs as links
+        // (e.g. a javascript: URI must not become a clickable href).
+        const sources = (Array.isArray(grounding.sources) ? grounding.sources : [])
+          .filter(s => s && typeof s.uri === 'string' && /^https?:\/\//i.test(s.uri));
         if (queries.length === 0 && sources.length === 0) return '';
 
         const queriesHtml = queries.length
@@ -4842,6 +5160,48 @@
 
       el.webSearchChkTop.addEventListener('change', (e) => {
         setWebSearchEnabled(e.target.checked);
+      });
+
+      el.searchProviderSelect.addEventListener('change', () => {
+        const v = el.searchProviderSelect.value;
+        state.searchProvider = v === 'auto' || SEARCH_PROVIDERS[v] ? v : 'auto';
+        safeStorage.set(STORAGE_KEYS.SEARCH_PROVIDER, state.searchProvider);
+        syncWebSearchUI();
+      });
+
+      el.searchApiKeyInput.addEventListener('input', () => {
+        const cfg = state.searchConfigs[state.searchProvider];
+        if (cfg) {
+          cfg.apiKey = el.searchApiKeyInput.value.trim();
+          saveSearchConfigs();
+        }
+      });
+
+      el.toggleSearchKeyBtn.addEventListener('click', () => {
+        const isPw = el.searchApiKeyInput.type === 'password';
+        el.searchApiKeyInput.type = isPw ? 'text' : 'password';
+        el.toggleSearchKeyBtn.textContent = isPw ? 'Hide' : 'Show';
+      });
+
+      el.saveSearchKeyBtn.addEventListener('click', () => {
+        const cfg = state.searchConfigs[state.searchProvider];
+        if (cfg) {
+          cfg.apiKey = el.searchApiKeyInput.value.trim();
+          saveSearchConfigs();
+        }
+        el.saveSearchKeyBtn.textContent = 'Saved!';
+        setTimeout(() => { el.saveSearchKeyBtn.textContent = 'Save'; }, 1200);
+      });
+
+      el.clearSearchKeyBtn.addEventListener('click', () => {
+        const cfg = state.searchConfigs[state.searchProvider];
+        if (cfg) {
+          cfg.apiKey = '';
+          saveSearchConfigs();
+        }
+        el.searchApiKeyInput.value = '';
+        el.searchApiKeyInput.type = 'password';
+        el.toggleSearchKeyBtn.textContent = 'Show';
       });
 
       el.backgroundNotificationsChk.addEventListener('change', async () => {
