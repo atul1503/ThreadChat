@@ -1732,7 +1732,7 @@
   </div>
 
   <script>
-    function initThreadChat() {
+    async function initThreadChat() {
       const DEFAULT_SYSTEM_PROMPT =
         'Reply concisely and clearly, like a thoughtful conversation on Twitter/X unless asked for deep detail.';
 
@@ -1862,34 +1862,21 @@
           openAttachmentPicker(composerTextarea, rootAttachments, el.rootAttachmentPreview);
         });
       }
-      let storageBlocked = false;
-      const safeStorage = {
-        get(key) {
-          try {
-            return window.localStorage.getItem(key);
-          } catch {
-            storageBlocked = true;
-            return Object.prototype.hasOwnProperty.call(memoryStorage, key) ? memoryStorage[key] : null;
-          }
-        },
-        set(key, value) {
-          memoryStorage[key] = String(value);
-          try {
-            window.localStorage.setItem(key, String(value));
-          } catch {
-            storageBlocked = true;
-          }
-        },
-        remove(key) {
-          delete memoryStorage[key];
-          try {
-            window.localStorage.removeItem(key);
-          } catch {
-            storageBlocked = true;
-          }
-        }
-      };
-
+      // =========================================================================
+      // PERSISTENT STORAGE (IndexedDB primary, localStorage fallback)
+      // =========================================================================
+      // Bug history: everything used to live in a single localStorage key,
+      // including image data URLs and text attachments up to 50 MB.
+      // localStorage is capped at roughly 5-10 MB per origin, so once a
+      // chat grew past the cap every save threw QuotaExceededError. That
+      // error was swallowed, and get() preferred the stale localStorage
+      // value over the in-memory one, so on reload the chat silently
+      // reverted to the last snapshot that had fit ("forgets chats on
+      // its own"). IndexedDB has no such small cap, the in-memory cache
+      // below keeps the existing synchronous get/set API, failed writes
+      // are now reported to the user instead of being swallowed, and a
+      // BroadcastChannel keeps a second open tab from overwriting this
+      // tab's chats with its own stale copy.
       const STORAGE_KEYS = {
         ACTIVE_PROVIDER: 'threadchat_active_provider',
         PROVIDER_CONFIGS: 'threadchat_provider_configs_v1',
@@ -1904,6 +1891,362 @@
         NOTIFICATIONS: 'threadchat_reply_notifications_v1',
         SIDEBAR_COLLAPSED: 'threadchat_sidebar_collapsed'
       };
+      const ALL_STORAGE_KEYS = Object.values(STORAGE_KEYS);
+
+      let storageBlocked = false;
+      let storageFailureMessage = '';
+      let storageBackend = 'memory'; // 'idb' | 'local' | 'memory'
+      let idbDb = null;
+      let idbWriteQueue = Promise.resolve();
+
+      const storageTabId = 'tab_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
+      let storageSyncChannel = null;
+      try {
+        if (typeof window.BroadcastChannel === 'function') {
+          storageSyncChannel = new window.BroadcastChannel('threadchat-storage-sync-v1');
+        }
+      } catch {
+        storageSyncChannel = null;
+      }
+      let lastBroadcastRevision = 0;
+      const externalStorageRevisionBySender = {};
+      let pendingExternalTree = false;
+      let applyingExternalStorage = false;
+
+      function defaultStorageHintText() {
+        if (storageBackend === 'idb') {
+          return 'Chats are stored locally in your browser (IndexedDB) and survive reloads, large attachments included.';
+        }
+        if (storageBackend === 'local') {
+          return 'IndexedDB is unavailable here, so chats use localStorage (~5 MB limit). Export backups for large histories.';
+        }
+        return 'Keys are stored per provider locally in your browser.';
+      }
+
+      function describeStorageError(err) {
+        const name = err && err.name ? String(err.name) : '';
+        if (name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED') {
+          return 'browser storage is full (quota exceeded)';
+        }
+        if (name === 'SecurityError' || name === 'InvalidStateError') {
+          return 'the browser blocked persistent storage';
+        }
+        return err && err.message ? String(err.message) : String(err || 'unknown error');
+      }
+
+      function reportStorageFailure(err) {
+        storageBlocked = true;
+        storageFailureMessage =
+          `⚠ Chats are NOT being saved (${describeStorageError(err)}). ` +
+          'They will be lost when this tab closes — use Backup → Download JSON now to keep them.';
+        console.warn('ThreadChat: persistent storage write failed:', err);
+        // el does not exist yet during early init, so update the DOM directly.
+        const hint = document.getElementById('storageHint');
+        if (hint) hint.textContent = storageFailureMessage;
+        const banner = document.getElementById('globalError');
+        if (banner) {
+          banner.textContent = storageFailureMessage;
+          banner.style.display = 'block';
+        }
+      }
+
+      function clearStorageFailure() {
+        if (!storageBlocked) return;
+        storageBlocked = false;
+        storageFailureMessage = '';
+        const hint = document.getElementById('storageHint');
+        if (hint) hint.textContent = defaultStorageHintText();
+        const banner = document.getElementById('globalError');
+        // Only hide the banner if it is still showing our storage warning.
+        if (banner && banner.textContent.includes('Chats are NOT being saved')) {
+          banner.style.display = 'none';
+          banner.textContent = '';
+        }
+      }
+
+      function broadcastStorageChange(key, value) {
+        if (!storageSyncChannel) return;
+        if (key !== STORAGE_KEYS.TREE && key !== STORAGE_KEYS.NOTIFICATIONS) return;
+        try {
+          storageSyncChannel.postMessage({
+            senderId: storageTabId,
+            revision: ++lastBroadcastRevision,
+            key,
+            value
+          });
+        } catch {
+          // Another tab will simply pick the change up on its next reload.
+        }
+      }
+
+      function idbOpen() {
+        return new Promise((resolve, reject) => {
+          if (!window.indexedDB) {
+            reject(new Error('IndexedDB is not available in this browser.'));
+            return;
+          }
+          const request = window.indexedDB.open('threadchat_db_v1', 1);
+          request.onupgradeneeded = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains('kv')) {
+              db.createObjectStore('kv', { keyPath: 'key' });
+            }
+          };
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error || new Error('IndexedDB could not be opened.'));
+          request.onblocked = () => reject(new Error('IndexedDB open was blocked by another tab.'));
+        });
+      }
+
+      function idbGetAllEntries(db) {
+        return new Promise((resolve, reject) => {
+          const entries = [];
+          const tx = db.transaction('kv', 'readonly');
+          const request = tx.objectStore('kv').openCursor();
+          request.onsuccess = () => {
+            const cursor = request.result;
+            if (cursor) {
+              entries.push({ key: cursor.key, value: cursor.value && cursor.value.value });
+              cursor.continue();
+            } else {
+              resolve(entries);
+            }
+          };
+          request.onerror = () => reject(request.error || new Error('IndexedDB read failed.'));
+          tx.onerror = () => reject(tx.error || new Error('IndexedDB read failed.'));
+        });
+      }
+
+      function idbPut(db, key, value) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put({ key, value });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error('IndexedDB write failed.'));
+          tx.onabort = () => reject(tx.error || new Error('IndexedDB write was aborted.'));
+        });
+      }
+
+      function idbDelete(db, key) {
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').delete(key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error || new Error('IndexedDB delete failed.'));
+          tx.onabort = () => reject(tx.error || new Error('IndexedDB delete was aborted.'));
+        });
+      }
+
+      // Serialize writes so a later save can never be overtaken by an
+      // earlier one (e.g. saveTree() followed by a remove()).
+      function enqueueIdbWrite(operation) {
+        const task = idbWriteQueue.then(operation, operation);
+        idbWriteQueue = task.then(
+          () => clearStorageFailure(),
+          (err) => reportStorageFailure(err)
+        );
+        return idbWriteQueue;
+      }
+
+      const safeStorage = {
+        get(key) {
+          // The in-memory cache is authoritative once storage is
+          // initialized. Previously this preferred localStorage, so
+          // after a failed (quota) write reads returned the stale,
+          // last-successful value instead of the newest one.
+          if (Object.prototype.hasOwnProperty.call(memoryStorage, key)) {
+            return memoryStorage[key];
+          }
+          if (storageBackend === 'local') {
+            try {
+              const value = window.localStorage.getItem(key);
+              if (value !== null) memoryStorage[key] = value;
+              return value;
+            } catch (err) {
+              storageBackend = 'memory';
+              reportStorageFailure(err);
+            }
+          }
+          return null;
+        },
+        set(key, value) {
+          const stringValue = String(value);
+          memoryStorage[key] = stringValue;
+          if (storageBackend === 'idb' && idbDb) {
+            enqueueIdbWrite(() => idbPut(idbDb, key, stringValue));
+          } else if (storageBackend === 'local') {
+            try {
+              window.localStorage.setItem(key, stringValue);
+              clearStorageFailure();
+            } catch (err) {
+              // Keep the data in memory for this session, but say so
+              // loudly instead of pretending it was saved.
+              storageBackend = 'memory';
+              reportStorageFailure(err);
+            }
+          }
+          broadcastStorageChange(key, stringValue);
+        },
+        remove(key) {
+          delete memoryStorage[key];
+          if (storageBackend === 'idb' && idbDb) {
+            enqueueIdbWrite(() => idbDelete(idbDb, key));
+          } else if (storageBackend === 'local') {
+            try {
+              window.localStorage.removeItem(key);
+              clearStorageFailure();
+            } catch (err) {
+              storageBackend = 'memory';
+              reportStorageFailure(err);
+            }
+          }
+        }
+      };
+
+      async function migrateLegacyLocalStorageKeys() {
+        for (const key of ALL_STORAGE_KEYS) {
+          if (Object.prototype.hasOwnProperty.call(memoryStorage, key)) continue;
+          let legacyValue = null;
+          try {
+            legacyValue = window.localStorage.getItem(key);
+          } catch {
+            return; // localStorage unreachable; IndexedDB copy (if any) wins.
+          }
+          if (legacyValue === null) continue;
+          memoryStorage[key] = legacyValue;
+          try {
+            await idbPut(idbDb, key, legacyValue);
+          } catch (err) {
+            reportStorageFailure(err);
+            continue; // keep the localStorage copy as the only durable one
+          }
+          // IndexedDB now holds the value; free the localStorage quota.
+          try {
+            window.localStorage.removeItem(key);
+          } catch { /* harmless: a stale copy is ignored from now on */ }
+        }
+      }
+
+      async function initPersistentStorage() {
+        try {
+          idbDb = await idbOpen();
+          const entries = await idbGetAllEntries(idbDb);
+          for (const entry of entries) {
+            if (typeof entry.key === 'string' && typeof entry.value === 'string') {
+              memoryStorage[entry.key] = entry.value;
+            }
+          }
+          storageBackend = 'idb';
+          await migrateLegacyLocalStorageKeys();
+          // Best effort: ask the browser not to evict this origin's data.
+          try {
+            if (navigator.storage && typeof navigator.storage.persist === 'function') {
+              void navigator.storage.persist();
+            }
+          } catch { /* not supported / not granted: harmless */ }
+          return;
+        } catch (err) {
+          console.warn('ThreadChat: IndexedDB unavailable, falling back to localStorage:', err);
+          idbDb = null;
+        }
+
+        try {
+          const probeKey = '__threadchat_storage_probe__';
+          window.localStorage.setItem(probeKey, '1');
+          window.localStorage.removeItem(probeKey);
+          storageBackend = 'local';
+          for (const key of ALL_STORAGE_KEYS) {
+            try {
+              const value = window.localStorage.getItem(key);
+              if (value !== null) memoryStorage[key] = value;
+            } catch { /* leave uncached; get() will retry/report */ }
+          }
+        } catch (err) {
+          storageBackend = 'memory';
+          reportStorageFailure(err);
+        }
+      }
+
+      // ---- Cross-tab sync -------------------------------------------------
+      // state/el/render are defined later in this function; these are only
+      // invoked by messages arriving after init, hence the hoisting-safe
+      // function declarations and the deferred listener registration.
+      function isTabBusyWithLocalWork() {
+        return Boolean(
+          state.editingId ||
+          state.replyingToId ||
+          (state.loadingParents && state.loadingParents.size > 0)
+        );
+      }
+
+      function applyExternalTreeValue(value) {
+        let saved = null;
+        try {
+          saved = JSON.parse(value || 'null');
+        } catch {
+          return false;
+        }
+        if (!saved || !saved.posts || typeof saved.posts !== 'object' ||
+            Array.isArray(saved.posts) || !Array.isArray(saved.rootIds)) {
+          return false;
+        }
+        applyingExternalStorage = true;
+        try {
+          state.posts = saved.posts;
+          state.rootIds = saved.rootIds.filter(id => Boolean(state.posts[id]));
+          state.bookmarks = normalizeBookmarks(saved.bookmarks, state.posts);
+          state.notifications = normalizeNotifications(state.notifications, state.posts);
+          if (state.focusedId && !state.posts[state.focusedId]) state.focusedId = null;
+          if (state.editingId && !state.posts[state.editingId]) state.editingId = null;
+          if (state.replyingToId && !state.posts[state.replyingToId]) state.replyingToId = null;
+          pendingExternalTree = false;
+          render();
+        } finally {
+          applyingExternalStorage = false;
+        }
+        return true;
+      }
+
+      function handleExternalStorageMessage(data) {
+        try {
+          if (!data || typeof data !== 'object') return;
+          if (data.senderId === storageTabId) return;
+          if (typeof data.value !== 'string') return;
+          if (typeof data.revision === 'number') {
+            const lastRevision = externalStorageRevisionBySender[data.senderId] || 0;
+            if (data.revision <= lastRevision) return; // duplicate / out of order
+            externalStorageRevisionBySender[data.senderId] = data.revision;
+          }
+
+          if (data.key === STORAGE_KEYS.TREE) {
+            memoryStorage[STORAGE_KEYS.TREE] = data.value;
+            if (isTabBusyWithLocalWork()) {
+              // Don't destroy an in-progress edit/reply by re-rendering;
+              // saveTree() union-merges this in before our next save.
+              pendingExternalTree = true;
+              return;
+            }
+            applyExternalTreeValue(data.value);
+          } else if (data.key === STORAGE_KEYS.NOTIFICATIONS) {
+            memoryStorage[STORAGE_KEYS.NOTIFICATIONS] = data.value;
+            let parsed = [];
+            try {
+              parsed = JSON.parse(data.value || '[]');
+            } catch { parsed = []; }
+            if (Array.isArray(parsed)) {
+              state.notifications = normalizeNotifications(
+                [...parsed, ...state.notifications], state.posts
+              );
+              renderNotificationsList();
+            }
+          }
+        } catch (err) {
+          console.warn('ThreadChat: could not apply another tab\'s storage update:', err);
+        }
+      }
+
+      // Load persisted state before anything reads it (config, tree, ...).
+      await initPersistentStorage();
 
       // =========================================================================
       // GENERIC PROVIDER ADAPTER REGISTRY
@@ -2489,15 +2832,28 @@
       safeStorage.set(STORAGE_KEYS.ACTIVE_PROVIDER, state.provider);
       safeStorage.set(STORAGE_KEYS.PROVIDER_CONFIGS, JSON.stringify(state.providerConfigs));
 
+      let rawSavedTree = null;
       try {
-        const saved = JSON.parse(safeStorage.get(STORAGE_KEYS.TREE) || 'null');
-        if (saved && saved.posts && Array.isArray(saved.rootIds)) {
+        rawSavedTree = safeStorage.get(STORAGE_KEYS.TREE);
+        const saved = JSON.parse(rawSavedTree || 'null');
+        if (saved && saved.posts && typeof saved.posts === 'object' &&
+            !Array.isArray(saved.posts) && Array.isArray(saved.rootIds)) {
           state.posts = saved.posts;
           state.rootIds = saved.rootIds;
           state.bookmarks = normalizeBookmarks(saved.bookmarks, state.posts);
+        } else if (rawSavedTree) {
+          // Unrecognized/corrupt snapshot: keep a copy before any later
+          // save overwrites the key, so the data stays recoverable.
+          safeStorage.set(STORAGE_KEYS.TREE + '_corrupt_backup_' + Date.now(), rawSavedTree);
+          console.warn('Saved chat data had an unexpected shape; backed it up under a corrupt-backup key.');
         }
       } catch (e) {
         console.warn('Could not parse saved tree:', e);
+        if (rawSavedTree) {
+          try {
+            safeStorage.set(STORAGE_KEYS.TREE + '_corrupt_backup_' + Date.now(), rawSavedTree);
+          } catch { /* best effort only */ }
+        }
       }
       try {
         const savedNotifications = JSON.parse(safeStorage.get(STORAGE_KEYS.NOTIFICATIONS) || '[]');
@@ -2783,8 +3139,36 @@
         showGlobalError('Script error: ' + e.message);
       });
 
-      if (storageBlocked) {
-        el.storageHint.textContent = 'Browser blocked localStorage; running in session memory.';
+      if (storageBlocked && storageFailureMessage) {
+        el.storageHint.textContent = storageFailureMessage;
+        showGlobalError(storageFailureMessage);
+      } else {
+        el.storageHint.textContent =
+          storageBackend === 'idb'
+            ? 'Chats are stored locally in your browser (IndexedDB) and survive reloads, large attachments included.'
+            : storageBackend === 'local'
+              ? 'IndexedDB is unavailable here, so chats use localStorage (~5 MB limit). Export backups for large histories.'
+              : 'Browser blocked persistent storage; running in session memory.';
+      }
+
+      // Keep other open tabs in sync so a stale tab cannot overwrite
+      // this tab's chats on its next save (see saveTree's merge guard).
+      if (storageSyncChannel) {
+        storageSyncChannel.onmessage = (event) => handleExternalStorageMessage(event.data);
+      }
+      if (storageBackend === 'local') {
+        // 'storage' events only fire for localStorage writes by other
+        // tabs; on the IndexedDB path BroadcastChannel above is used.
+        window.addEventListener('storage', (event) => {
+          if (event.key === STORAGE_KEYS.TREE || event.key === STORAGE_KEYS.NOTIFICATIONS) {
+            handleExternalStorageMessage({
+              senderId: '__localstorage__',
+              revision: Date.now(),
+              key: event.key,
+              value: event.newValue
+            });
+          }
+        });
       }
 
       function renderProviderControls() {
@@ -2904,6 +3288,32 @@
       }
 
       function saveTree() {
+        if (pendingExternalTree && !applyingExternalStorage) {
+          // Another tab saved a newer tree while we were busy. Merge its
+          // posts into ours instead of overwriting them with our stale
+          // copy. (Union merge: a post deleted in the other tab may
+          // reappear if we still hold it, which is preferable to losing
+          // whole chats.)
+          try {
+            const external = JSON.parse(memoryStorage[STORAGE_KEYS.TREE] || 'null');
+            if (external && external.posts && typeof external.posts === 'object') {
+              for (const [id, post] of Object.entries(external.posts)) {
+                if (!state.posts[id]) state.posts[id] = post;
+              }
+              const mergedRoots = (Array.isArray(external.rootIds) ? external.rootIds : [])
+                .filter(id => Boolean(state.posts[id]));
+              for (const rid of state.rootIds) {
+                if (!mergedRoots.includes(rid)) mergedRoots.push(rid);
+              }
+              state.rootIds = mergedRoots;
+              const externalBookmarks = Array.isArray(external.bookmarks) ? external.bookmarks : [];
+              state.bookmarks = normalizeBookmarks(
+                [...externalBookmarks, ...state.bookmarks], state.posts
+              );
+              pendingExternalTree = false;
+            }
+          } catch { /* fall through and save our copy as-is */ }
+        }
         safeStorage.set(STORAGE_KEYS.TREE, JSON.stringify({
           posts: state.posts,
           rootIds: state.rootIds,
@@ -4308,6 +4718,13 @@
       }
 
       function render() {
+        if (pendingExternalTree && !applyingExternalStorage &&
+            !state.editingId && !state.replyingToId && state.loadingParents.size === 0) {
+          // A newer tree arrived from another tab while we were busy;
+          // apply it now that it is safe (applyExternalTreeValue
+          // re-renders, so stop here to avoid rendering twice).
+          if (applyExternalTreeValue(memoryStorage[STORAGE_KEYS.TREE])) return;
+        }
         safeStorage.set(STORAGE_KEYS.ACTIVE_POST, state.focusedId || '');
         updateHistoryStats();
         renderBookmarkList();
