@@ -1796,8 +1796,8 @@
         input.addEventListener('change', function(e) {
           const files = Array.from(e.target.files || []);
           for (const file of files) {
-            if (file.size > 2 * 1024 * 1024) {
-              showGlobalError(`${file.name} is larger than 2 MB. Split it into smaller text files for a more reliable provider request.`);
+            if (file.size > 50 * 1024 * 1024) {
+              showGlobalError(`${file.name} is larger than 50 MB. Split it into smaller text files for a more reliable provider request.`);
               continue;
             }
 
