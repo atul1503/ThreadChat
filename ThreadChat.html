@@ -2804,7 +2804,7 @@
         provider: 'openrouter',
         providerConfigs: loadProviderConfigs(),
         modelCatalogs: Object.fromEntries(Object.keys(PROVIDERS).map(id => [id, {
-          models: PROVIDERS[id].models.map(model => ({ ...model })),
+          models: sortModels(PROVIDERS[id].models.map(model => ({ ...model }))),
           loading: false,
           error: '',
           notice: '',
@@ -2967,6 +2967,29 @@
         return 'Model lists refresh automatically when the app starts.';
       }
 
+      // Free models first, then ascending by (display) name.
+      function isFreeModel(model) {
+        return /free/i.test(String(model.value || '')) ||
+          /free/i.test(String(model.label || ''));
+      }
+
+      function compareModels(a, b) {
+        const aFree = isFreeModel(a);
+        const bFree = isFreeModel(b);
+        if (aFree !== bFree) return aFree ? -1 : 1;
+        const byName = String(a.label || a.value || '')
+          .localeCompare(String(b.label || b.value || ''), undefined,
+            { numeric: true, sensitivity: 'base' });
+        if (byName !== 0) return byName;
+        return String(a.value || '')
+          .localeCompare(String(b.value || ''), undefined,
+            { numeric: true, sensitivity: 'base' });
+      }
+
+      function sortModels(models) {
+        return [...models].sort(compareModels);
+      }
+
       function mergeDiscoveredModels(providerId, discoveredModels) {
         const models = [];
         const seen = new Set();
@@ -2982,7 +3005,7 @@
           }
         }
         for (const model of discoveredModels) addModel(model);
-        return models;
+        return sortModels(models);
       }
 
       async function refreshProviderModels(providerId, force = false) {
@@ -3004,7 +3027,7 @@
         catalog.error = '';
         catalog.notice = '';
         if (missingConfiguration) {
-          catalog.models = provider.models.map(model => ({ ...model }));
+          catalog.models = sortModels(provider.models.map(model => ({ ...model })));
           catalog.refreshedAt = null;
           catalog.loading = false;
           catalog.notice = missingConfiguration;
@@ -3027,7 +3050,7 @@
           catalog.refreshedAt = Date.now();
         } catch (error) {
           if (version !== state.modelCatalogVersions[providerId]) return;
-          catalog.models = provider.models.map(model => ({ ...model }));
+          catalog.models = sortModels(provider.models.map(model => ({ ...model })));
           catalog.refreshedAt = null;
           catalog.error = error instanceof Error ? error.message : String(error);
         } finally {
@@ -3188,8 +3211,9 @@
         const models = catalog.models.slice();
         if (typeof cfg.model === 'string' && cfg.model && cfg.model !== 'custom' &&
             !models.some(model => model.value === cfg.model)) {
-          models.unshift({ value: cfg.model, label: `${cfg.model} (Saved)` });
+          models.push({ value: cfg.model, label: `${cfg.model} (Saved)` });
         }
+        models.sort(compareModels);
         for (const m of models) {
           const opt = document.createElement('option');
           opt.value = m.value;
