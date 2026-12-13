@@ -4114,7 +4114,6 @@
               return;
             }
 
-            postContent.title = expanded ? 'Click to collapse message' : 'Click to expand message';
             postContent.setAttribute('aria-expanded', expanded ? 'true' : 'false');
             postContent.onclick = event => {
               if (event.target.closest('a, button, textarea, input, select')) return;
