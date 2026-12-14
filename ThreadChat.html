@@ -4102,12 +4102,13 @@
         return queries.slice(0, maxQueries);
       }
 
-      function buildAgenticResultsBlock(searches, sourceLabel, isLastRound, maxQueriesPerRound = 3) {
+      function buildAgenticResultsBlock(searches, sourceLabel, isLastRound, maxQueriesPerRound = 3, round = 1, maxRounds = 3) {
         const lines = [
           `Web search results retrieved just now via ${sourceLabel}:`,
+          `Round ${round} of ${maxRounds} complete — ${searches.length} search(es) used so far.`,
           'Cite sources inline like [1], [2] using the numbering below.',
           isLastRound
-            ? 'This was the final search round. Answer the user now; do not emit SEARCH lines.'
+            ? 'This was the final search round. Answer the user now; do not emit SEARCH lines. If you still needed more searches, briefly say you hit the search limit and answer with what you have.'
             : `If you still need more information, respond with ONLY SEARCH: <query> lines (at most ${maxQueriesPerRound}). Otherwise answer the user now.`
         ];
         let n = 0;
@@ -4126,10 +4127,10 @@
         const MAX_ROUNDS = state.searchOptions.maxRounds;
         const baseSystem = state.systemPrompt.trim();
         const toolInstruction = [
-          `You have access to a web search tool (${clientSearch.label}).`,
+          `You have access to a web search tool (${clientSearch.label}). You have up to ${MAX_ROUNDS} search rounds, with up to ${state.searchOptions.maxQueriesPerRound} distinct queries per round (${MAX_ROUNDS * state.searchOptions.maxQueriesPerRound} searches total). Use as many as the question genuinely needs.`,
           'If external or current facts would improve your answer, respond with ONLY search requests, one per line, in exactly this format:',
           'SEARCH: <query>',
-          `Emit at most ${state.searchOptions.maxQueriesPerRound} queries. After seeing results you may search again with follow-up SEARCH lines.`,
+          'Make each query ask about a different aspect. After seeing results you may search again with follow-up SEARCH lines in the next round. If you run out of rounds, answer with what you have and briefly note the search limit instead of emitting more SEARCH lines.',
           'If no search is needed, answer normally and do not emit SEARCH lines.'
         ].join('\n');
 
@@ -4182,7 +4183,7 @@
           searches.push(...roundSearches);
           const isLast = round === MAX_ROUNDS;
           systemPrompt = baseSystem + '\n\n' +
-            buildAgenticResultsBlock(searches, clientSearch.label, isLast, state.searchOptions.maxQueriesPerRound);
+            buildAgenticResultsBlock(searches, clientSearch.label, isLast, state.searchOptions.maxQueriesPerRound, round, MAX_ROUNDS);
           if (isLast) {
             finalReply = await callModel(systemPrompt);
             break;
