@@ -446,6 +446,10 @@
       font-size: 13px;
     }
 
+    #globalErrorText {
+      flex: 1;
+    }
+
     .completion-toast {
       position: fixed;
       right: 20px;
@@ -1773,7 +1777,7 @@
 
       <div id="globalError" class="global-error" role="alert">
         <span id="globalErrorText"></span>
-        <button id="globalErrorDismissBtn" class="btn btn-sm" type="button" aria-label="Dismiss error">✕</button>
+        <button id="globalErrorDismissBtn" class="btn btn-sm" type="button" aria-label="Dismiss error">Dismiss</button>
       </div>
       <div id="completionToast" class="completion-toast" role="status" aria-live="polite" hidden>
         <span id="completionToastMessage" class="completion-toast-message"></span>
