@@ -1014,6 +1014,10 @@
       color: var(--danger);
     }
 
+    .action-btn.details-btn {
+      margin-left: 0;
+    }
+
     .branch-group {
       border-left: 2px solid var(--thread-line);
       margin-left: 43px;
@@ -1597,7 +1601,7 @@
             <button id="saveKeyBtn" class="btn btn-primary btn-sm" type="button">Save</button>
             <button id="clearKeyBtn" class="btn btn-sm" type="button">Clear</button>
           </div>
-          <div id="storageHint" class="hint">Keys are stored per provider locally in your browser.</div>
+          <div id="storageHint" class="hint">Stored locally in this browser.</div>
           <div>
             <label for="modelSelect">Model</label>
             <select id="modelSelect"></select>
@@ -1626,7 +1630,7 @@
               <input id="webSearchChkSidebar" type="checkbox" />
               <span>Enable Web Search</span>
             </label>
-            <div id="webSearchHint" class="hint" style="margin-top:3px;">Lets the model search the live web &amp; cite sources.</div>
+            <div id="webSearchHint" class="hint" style="margin-top:3px;"></div>
           </div>
           <div id="searchSourceWrap">
             <label for="searchProviderSelect">Web Search Source</label>
@@ -1634,7 +1638,6 @@
               <!-- Options are generated from SEARCH_PROVIDERS in JS.
                    To add/remove a search provider, edit that registry only. -->
             </select>
-            <div class="hint" style="margin-top:3px;">Client-side sources run in your browser and add results to the prompt — no per-search charge from your chat provider.</div>
           </div>
           <div id="searchModeWrap">
             <label for="searchModeSelect">Search Mode</label>
@@ -1642,7 +1645,6 @@
               <option value="simple">Simple — search my last message as-is</option>
               <option value="agentic">Agentic — LLM writes its own queries, may search multiple times</option>
             </select>
-            <div class="hint" style="margin-top:3px;">Agentic mode shows every search the model runs under its reply.</div>
           </div>
           <div id="searchKeyWrap" style="display:none;">
             <label id="searchApiKeyLabel" for="searchApiKeyInput">Search API Key</label>
@@ -1674,7 +1676,7 @@
               <input id="searchQueriesPerRoundInput" type="number" min="1" max="5" step="1" value="3" />
             </div>
           </div>
-          <div class="hint">More results / text = better answers but uses more of your search allowance. In Agentic mode, rounds × queries per round caps searches per reply. Saved automatically and remembered on startup.</div>
+          <div class="hint">Rounds × queries caps searches per reply (Agentic).</div>
           </div>
         </div>
 
@@ -1688,7 +1690,7 @@
             <input id="backgroundNotificationsChk" type="checkbox" />
             <span>Notify when tab is in the background</span>
           </label>
-          <div id="backgroundNotificationsHint" class="hint">Replies stay in the Notifications sidebar. Enable browser notifications for alerts while this tab is hidden.</div>
+          <div id="backgroundNotificationsHint" class="hint"></div>
           <div class="panel-title" style="margin-top:8px;"><span>Chat History</span></div>
           <div id="historyStats" class="hint">0 threads · 0 posts</div>
           <div class="row" style="flex-wrap: wrap;">
@@ -1817,6 +1819,17 @@
     </div>
   </div>
 
+  <!-- Token Usage Details Modal -->
+  <div id="detailsModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <span>Token Usage Details</span>
+        <button id="closeDetailsBtn" class="btn btn-sm" type="button">Close</button>
+      </div>
+      <div id="detailsModalBody" class="modal-body"></div>
+    </div>
+  </div>
+
   <!-- Full Chat History Export / Import Modal -->
   <div id="backupModal" class="modal-backdrop">
     <div class="modal">
@@ -1830,9 +1843,7 @@
         <div class="modal-section">
           <h3>Export Full History</h3>
           <div id="modalStats" class="hint">0 threads · 0 posts</div>
-          <div class="hint">
-            Includes all posts, branching trees, providers, model names, search sources, and settings. API keys are never exported.
-          </div>
+          <div class="hint">Includes posts, branches, and settings. Keys are never exported.</div>
           <div class="row" style="flex-wrap: wrap;">
             <button id="downloadJsonBtn" class="btn btn-primary btn-sm" type="button">⬇ Download JSON</button>
             <button id="downloadMdBtn" class="btn btn-sm" type="button">⬇ Download Markdown</button>
@@ -2053,12 +2064,12 @@
 
       function defaultStorageHintText() {
         if (storageBackend === 'idb') {
-          return 'Chats are stored locally in your browser (IndexedDB) and survive reloads, large attachments included.';
+          return 'Stored locally in this browser (IndexedDB).';
         }
         if (storageBackend === 'local') {
-          return 'IndexedDB is unavailable here, so chats use localStorage (~5 MB limit). Export backups for large histories.';
+          return 'localStorage fallback (~5 MB) — export backups for large histories.';
         }
-        return 'Keys are stored per provider locally in your browser.';
+        return 'Storage blocked — session only.';
       }
 
       function describeStorageError(err) {
@@ -2404,7 +2415,7 @@
           requiresKey: true,
           supportsEndpoint: false,
           supportsWebSearch: true,
-          webSearchHint: 'Uses Google Search grounding & cites web sources.',
+          webSearchHint: 'Uses Gemini web search + citations.',
           models: [
             { value: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen (Default)' },
             { value: 'gemini-3.8-flash', label: 'gemini-3.8-flash' },
@@ -2521,10 +2532,23 @@
               }
             }
 
+            const geminiUsage = data?.usageMetadata && typeof data.usageMetadata === 'object'
+              ? {
+                  promptTokens: Number(data.usageMetadata.promptTokenCount) || 0,
+                  completionTokens: (Number(data.usageMetadata.candidatesTokenCount) || 0) +
+                    (Number(data.usageMetadata.thoughtsTokenCount) || 0),
+                  totalTokens: Number(data.usageMetadata.totalTokenCount) || 0
+                }
+              : null;
+
             return {
               text: text || '[No text output]',
               rawParts: parts,
-              grounding
+              grounding,
+              usage: geminiUsage,
+              model: typeof data?.modelVersion === 'string' && data.modelVersion.trim()
+                ? data.modelVersion.trim()
+                : null
             };
           }
         },
@@ -2541,7 +2565,7 @@
           requiresKey: true,
           supportsEndpoint: false,
           supportsWebSearch: true,
-          webSearchHint: 'Uses OpenRouter web search (openrouter:web_search) & cites URLs.',
+          webSearchHint: 'Uses OpenRouter web search + citations.',
           models: [
             { value: 'openrouter/free', label: 'openrouter/free (Free Router · Default)' },
             { value: 'google/gemma-4-31b-it:free', label: 'gemma-4-31b-it:free (Free)' },
@@ -2685,7 +2709,7 @@
           requiresKey: false,
           supportsEndpoint: true,
           supportsWebSearch: false,
-          webSearchHint: 'Web search toggle is only active for Gemini & OpenRouter.',
+          webSearchHint: 'Use a client-side source below.',
           models: [
             { value: 'gpt-5.2', label: 'gpt-5.2 (OpenAI)' },
             { value: 'llama-3.3-70b-versatile', label: 'llama-3.3-70b-versatile (Groq)' },
@@ -2744,7 +2768,7 @@
           menuLabel: 'LangSearch (free daily allowance)',
           requiresKey: true,
           keyPlaceholder: 'Paste your LangSearch API key...',
-          keyHint: 'Free plan with a daily token allowance — get a key at langsearch.com/dashboard',
+          keyHint: 'Get a key: langsearch.com/dashboard',
           async search(query, { apiKey, signal, maxResults, maxCharacters }) {
             const res = await fetch('https://api.langsearch.com/v1/web-search', {
               method: 'POST',
@@ -2782,7 +2806,7 @@
           menuLabel: 'Wikipedia (free, no key)',
           requiresKey: false,
           keyPlaceholder: '',
-          keyHint: 'No key needed — searches Wikipedia only.',
+          keyHint: 'No key needed.',
           async search(query, { signal, maxResults, maxCharacters }) {
             const url = new URL('https://en.wikipedia.org/w/api.php');
             url.searchParams.set('action', 'query');
@@ -2817,7 +2841,7 @@
           menuLabel: 'Tavily (free 1,000 searches/mo)',
           requiresKey: true,
           keyPlaceholder: 'tvly-...',
-          keyHint: 'Free 1,000 searches/month, no credit card — get a key at app.tavily.com',
+          keyHint: 'Get a free key: app.tavily.com',
           async search(query, { apiKey, signal, maxResults, maxCharacters }) {
             const res = await fetch('https://api.tavily.com/search', {
               method: 'POST',
@@ -2852,7 +2876,7 @@
           menuLabel: 'Exa (free $10 credits/mo)',
           requiresKey: true,
           keyPlaceholder: 'Paste your Exa API key...',
-          keyHint: 'Free $10 credits/month, no credit card — get a key at dashboard.exa.ai',
+          keyHint: 'Get a free key: dashboard.exa.ai',
           async search(query, { apiKey, signal, maxResults, maxCharacters }) {
             const res = await fetch('https://api.exa.ai/search', {
               method: 'POST',
@@ -2983,11 +3007,14 @@
             : typeof entry.name === 'string' && !entry.name.startsWith('models/')
               ? entry.name.trim()
               : '';
+          const contextLength =
+            Number(entry.context_length ?? entry.context_window ?? entry.inputTokenLimit) || null;
           models.push({
             value,
             label: displayName && displayName !== value
               ? `${displayName} (${value})`
-              : value
+              : value,
+            ...(contextLength > 0 ? { contextLength } : {})
           });
         }
         return models;
@@ -3195,10 +3222,19 @@
           }
         }
 
+        const rawUsage = data?.usage && typeof data.usage === 'object' ? data.usage : null;
+        const usage = rawUsage ? {
+          promptTokens: Number(rawUsage.prompt_tokens) || 0,
+          completionTokens: Number(rawUsage.completion_tokens) || 0,
+          totalTokens: Number(rawUsage.total_tokens) ||
+            ((Number(rawUsage.prompt_tokens) || 0) + (Number(rawUsage.completion_tokens) || 0))
+        } : null;
+
         return {
           text: text || '[No text output]',
           rawParts: null,
           grounding,
+          usage,
           model: typeof data?.model === 'string' && data.model.trim()
             ? data.model.trim()
             : null
@@ -3418,6 +3454,9 @@
         contextModal: document.getElementById('contextModal'),
         contextModalBody: document.getElementById('contextModalBody'),
         closeModalBtn: document.getElementById('closeModalBtn'),
+        detailsModal: document.getElementById('detailsModal'),
+        detailsModalBody: document.getElementById('detailsModalBody'),
+        closeDetailsBtn: document.getElementById('closeDetailsBtn'),
         backupModal: document.getElementById('backupModal'),
         closeBackupBtn: document.getElementById('closeBackupBtn'),
         transferStatus: document.getElementById('transferStatus'),
@@ -3463,8 +3502,7 @@
         if (catalog.loading) return 'Loading available models…';
         if (catalog.error) return `Could not refresh models: ${catalog.error} Showing built-in options.`;
         if (catalog.notice) return catalog.notice;
-        if (catalog.refreshedAt) return `${catalog.models.length} models loaded from provider.`;
-        return 'Model lists refresh automatically when the app starts.';
+        return '';
       }
 
       // Free models first, then ascending by (display) name.
@@ -3589,7 +3627,7 @@
           safeStorage.set(STORAGE_KEYS.BACKGROUND_NOTIFICATIONS, '0');
           el.backgroundNotificationsChk.checked = false;
           el.backgroundNotificationsChk.disabled = true;
-          el.backgroundNotificationsHint.textContent = 'This browser does not support desktop notifications. In-app reply alerts will still appear.';
+          el.backgroundNotificationsHint.textContent = 'Not supported here — in-app alerts still work.';
           return;
         }
 
@@ -3601,10 +3639,10 @@
         el.backgroundNotificationsChk.checked = state.backgroundNotifications;
         el.backgroundNotificationsChk.disabled = permission === 'denied';
         el.backgroundNotificationsHint.textContent = permission === 'granted'
-          ? 'Browser notifications are enabled when this tab is in the background.'
+          ? 'Background browser alerts on.'
           : permission === 'denied'
-            ? 'Browser notifications are blocked. Allow them in your browser site settings.'
-            : 'Enable this to request browser permission. In-app reply alerts always appear.';
+            ? 'Blocked — allow in browser settings.'
+            : 'In-app alerts always work.';
       }
 
       function isPostVisible(postId) {
@@ -3677,10 +3715,10 @@
       } else {
         el.storageHint.textContent =
           storageBackend === 'idb'
-            ? 'Chats are stored locally in your browser (IndexedDB) and survive reloads, large attachments included.'
+            ? 'Stored locally in this browser (IndexedDB).'
             : storageBackend === 'local'
-              ? 'IndexedDB is unavailable here, so chats use localStorage (~5 MB limit). Export backups for large histories.'
-              : 'Browser blocked persistent storage; running in session memory.';
+              ? 'localStorage fallback (~5 MB) — export backups for large histories.'
+              : 'Storage blocked — session only.';
       }
 
       // Keep other open tabs in sync so a stale tab cannot overwrite
@@ -3744,7 +3782,9 @@
         }
         el.customModelInput.placeholder = prov.customModelPlaceholder;
         el.customModelInput.value = cfg.customModel || '';
-        el.modelCatalogStatus.textContent = getModelCatalogStatus(state.provider);
+        const catalogStatusText = getModelCatalogStatus(state.provider);
+        el.modelCatalogStatus.textContent = catalogStatusText;
+        el.modelCatalogStatus.style.display = catalogStatusText ? '' : 'none';
 
         updateCustomModelVisibility();
         updateKeyStatus();
@@ -3762,7 +3802,7 @@
         el.webSearchPill.classList.toggle('active', supported && state.webSearch);
         el.webSearchPill.classList.toggle('disabled', !supported);
         el.webSearchHint.textContent = clientSearch
-          ? `${clientSearch.label} search runs in your browser on its free tier; results are added to the prompt. No per-search charge from your chat provider.`
+          ? `${clientSearch.label} results are added to the prompt.`
           : prov.webSearchHint;
         syncSearchSourceUI();
       }
@@ -4527,6 +4567,7 @@
 
         const prov = activeProvider();
         const modelId = activeModelId();
+        const startedAt = performance.now();
         let completion = null;
         try {
           const ancestors = getAncestors(postId);
@@ -4544,6 +4585,8 @@
             text: reply.text,
             rawParts: reply.rawParts || null,
             grounding: reply.grounding || null,
+            usage: reply.usage || null,
+            latencyMs: Math.round(performance.now() - startedAt),
             searches: reply.searches || null,
             createdAt: Date.now(),
             childrenIds: [],
@@ -4773,6 +4816,12 @@
             editedFromId: typeof val.editedFromId === 'string' ? val.editedFromId : null,
             childrenIds: Array.isArray(val.childrenIds) ? [...val.childrenIds] : [],
             error: typeof val.error === 'string' ? val.error : null,
+            usage: (val.usage && typeof val.usage === 'object') ? {
+              promptTokens: Number(val.usage.promptTokens) || 0,
+              completionTokens: Number(val.usage.completionTokens) || 0,
+              totalTokens: Number(val.usage.totalTokens) || 0
+            } : null,
+            latencyMs: Number.isFinite(val.latencyMs) ? Math.round(val.latencyMs) : null,
             searches: Array.isArray(val.searches)
               ? val.searches
                   .filter(s => s && typeof s.query === 'string')
@@ -5084,7 +5133,64 @@
       }
 
       function formatTime(ts) {
-        return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const d = new Date(ts);
+        const datePart = d.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' });
+        const timePart = d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true });
+        return `${datePart}, ${timePart} IST`;
+      }
+
+      function chainUsageTotals(postId) {
+        const chain = getAncestors(postId);
+        let prompt = 0;
+        let completion = 0;
+        let total = 0;
+        let counted = 0;
+        let aiCount = 0;
+        for (const node of chain) {
+          if (node.author === 'assistant') aiCount++;
+          if (node.usage) {
+            counted++;
+            const p = Number(node.usage.promptTokens) || 0;
+            const c = Number(node.usage.completionTokens) || 0;
+            prompt += p;
+            completion += c;
+            total += Number(node.usage.totalTokens) || (p + c);
+          }
+        }
+        return { prompt, completion, total, counted, aiCount };
+      }
+
+      function fmtCompact(n) {
+        const v = Number(n) || 0;
+        if (v >= 1000) {
+          const k = v / 1000;
+          return `${Number.isInteger(k) ? k : k.toFixed(1)}k`;
+        }
+        return String(v);
+      }
+
+      function fmtLatency(ms) {
+        const v = Number(ms);
+        if (!Number.isFinite(v) || v < 0) return '';
+        return v < 1000 ? `${Math.round(v)}ms` : `${(v / 1000).toFixed(1)}s`;
+      }
+
+      function modelContextLimit(post) {
+        const catalog = post.provider ? state.modelCatalogs[post.provider] : null;
+        const entry = catalog?.models?.find(m => m.value === post.model);
+        return entry?.contextLength > 0 ? entry.contextLength : null;
+      }
+
+      function openDetailsModal(postId) {
+        const post = state.posts[postId];
+        if (!post) return;
+        const totals = chainUsageTotals(postId);
+        const limit = modelContextLimit(post);
+        const lat = fmtLatency(post.latencyMs);
+        const usedTotal = fmtCompact(totals.total) + (limit ? `/${fmtCompact(limit)}` : '');
+        el.detailsModalBody.innerHTML =
+          `<div class="ctx-item">${usedTotal} tokens${lat ? ` · took ${lat}` : ''}</div>`;
+        el.detailsModal.classList.add('open');
       }
 
       function openContextModal(postId) {
@@ -5191,6 +5297,13 @@
             ` : ''}
             ${!isEditing ? `
               <div class="post-actions">
+                ${hideSubrepliesHint && replyCount > 0 ? `
+                  <button class="action-btn has-subreplies focus-btn" type="button">
+                    ↳ ${replyCount} ${replyCount === 1 ? 'reply' : 'replies'} · Focus
+                  </button>
+                ` : (!isFocused ? `
+                  <button class="action-btn focus-btn" type="button">↗ Focus</button>
+                ` : '')}
                 ${isFocused && hasParent ? `
                   <button class="action-btn parent-nav go-parent-btn" type="button">↑ Go to Parent</button>
                 ` : ''}
@@ -5202,17 +5315,11 @@
                 <button class="action-btn bookmark-post-btn ${postBookmarked ? 'is-bookmarked' : ''}" type="button" aria-pressed="${postBookmarked}">
                   ${postBookmarked ? '🔖 Bookmarked' : '🔖 Bookmark'}
                 </button>
-                ${hideSubrepliesHint && replyCount > 0 ? `
-                  <button class="action-btn has-subreplies focus-btn" type="button">
-                    ↳ ${replyCount} ${replyCount === 1 ? 'reply' : 'replies'} · Focus
-                  </button>
-                ` : (!isFocused ? `
-                  <button class="action-btn focus-btn" type="button">↗ Focus</button>
-                ` : '')}
                 <button class="action-btn copy-btn" type="button">📋 Copy</button>
                 <button class="action-btn ctx-btn" type="button" title="Inspect hidden parent chain sent to AI">🧠 Context (${ancestorCount})</button>
                 ${meta.isAI && post.parentId ? `<button class="action-btn alt-btn" type="button" title="Generate an alternate sibling reply using active provider">↻ Alt Reply</button>` : ''}
                 <button class="action-btn delete delete-btn" type="button">🗑 Delete</button>
+                ${chainUsageTotals(post.id).counted > 0 ? `<button class="action-btn details-btn" type="button" title="Token usage for this thread up to here">ℹ️ Details</button>` : ''}
               </div>
             ` : ''}
           </div>
@@ -5315,6 +5422,11 @@
           row.querySelector('.ctx-btn').addEventListener('click', () => {
             openContextModal(post.id);
           });
+
+          const detailsBtn = row.querySelector('.details-btn');
+          if (detailsBtn) {
+            detailsBtn.addEventListener('click', () => openDetailsModal(post.id));
+          }
 
           const altBtn = row.querySelector('.alt-btn');
           if (altBtn) {
@@ -5532,7 +5644,7 @@
           el.feed.innerHTML = `
             <div class="empty-state">
               <h2>Start a thread</h2>
-              <p>Post a message above to start a thread. Home Timeline shows root posts only—tap Focus on any post to view its immediate replies.</p>
+              <p>Post above to start a thread. Tap Focus on a post to see its replies.</p>
             </div>
           `;
           return;
@@ -5827,6 +5939,11 @@
 
       // Modals
       el.closeModalBtn.addEventListener('click', () => el.contextModal.classList.remove('open'));
+
+      el.closeDetailsBtn.addEventListener('click', () => el.detailsModal.classList.remove('open'));
+      el.detailsModal.addEventListener('click', (e) => {
+        if (e.target === el.detailsModal) el.detailsModal.classList.remove('open');
+      });
       el.contextModal.addEventListener('click', (e) => {
         if (e.target === el.contextModal) el.contextModal.classList.remove('open');
       });
