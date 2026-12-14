@@ -915,6 +915,17 @@
       background: rgba(29, 155, 240, 0.1);
     }
 
+    .search-term-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+    }
+
+    .search-count {
+      color: var(--muted);
+    }
+
     .post-actions {
       display: flex;
       align-items: center;
@@ -1602,6 +1613,14 @@
             </select>
             <div class="hint" style="margin-top:3px;">Client-side sources run in your browser and add results to the prompt — no per-search charge from your chat provider.</div>
           </div>
+          <div id="searchModeWrap">
+            <label for="searchModeSelect">Search Mode</label>
+            <select id="searchModeSelect">
+              <option value="simple">Simple — search my last message as-is</option>
+              <option value="agentic">Agentic — LLM writes its own queries, may search multiple times</option>
+            </select>
+            <div class="hint" style="margin-top:3px;">Agentic mode shows every search the model runs under its reply.</div>
+          </div>
           <div id="searchKeyWrap" style="display:none;">
             <label id="searchApiKeyLabel" for="searchApiKeyInput">Search API Key</label>
             <input id="searchApiKeyInput" type="password" placeholder="Paste search API key..." autocomplete="off" />
@@ -1622,7 +1641,17 @@
               <input id="searchMaxCharsInput" type="number" min="200" max="5000" step="100" value="1200" />
             </div>
           </div>
-          <div class="hint">More results / text = better answers but uses more of your search allowance. Saved automatically and remembered on startup.</div>
+          <div class="row" style="gap:10px;">
+            <div style="flex:1;">
+              <label for="searchMaxRoundsInput">Agentic rounds (1–5)</label>
+              <input id="searchMaxRoundsInput" type="number" min="1" max="5" step="1" value="3" />
+            </div>
+            <div style="flex:1;">
+              <label for="searchQueriesPerRoundInput">Queries per round (1–5)</label>
+              <input id="searchQueriesPerRoundInput" type="number" min="1" max="5" step="1" value="3" />
+            </div>
+          </div>
+          <div class="hint">More results / text = better answers but uses more of your search allowance. In Agentic mode, rounds × queries per round caps searches per reply. Saved automatically and remembered on startup.</div>
           </div>
         </div>
 
@@ -2764,9 +2793,17 @@
       }
 
       function clampSearchOptions(opts) {
+        const clampInt = (value, fallback, min, max) => {
+          const n = value === '' || value === null || value === undefined ? NaN : Number(value);
+          const base = Number.isFinite(n) ? n : fallback;
+          return Math.min(max, Math.max(min, Math.round(base)));
+        };
         return {
-          maxResults: Math.min(50, Math.max(1, Math.round(Number(opts?.maxResults) || 5))),
-          maxCharacters: Math.min(5000, Math.max(200, Math.round(Number(opts?.maxCharacters) || 1200)))
+          mode: opts?.mode === 'simple' ? 'simple' : 'agentic',
+          maxRounds: clampInt(opts?.maxRounds, 3, 1, 5),
+          maxQueriesPerRound: clampInt(opts?.maxQueriesPerRound, 3, 1, 5),
+          maxResults: clampInt(opts?.maxResults, 5, 1, 50),
+          maxCharacters: clampInt(opts?.maxCharacters, 1200, 200, 5000)
         };
       }
 
@@ -3216,6 +3253,9 @@
         searchKeyHint: document.getElementById('searchKeyHint'),
         searchMaxResultsInput: document.getElementById('searchMaxResultsInput'),
         searchMaxCharsInput: document.getElementById('searchMaxCharsInput'),
+        searchModeSelect: document.getElementById('searchModeSelect'),
+        searchMaxRoundsInput: document.getElementById('searchMaxRoundsInput'),
+        searchQueriesPerRoundInput: document.getElementById('searchQueriesPerRoundInput'),
         modelSettingsToggle: document.getElementById('modelSettingsToggle'),
         modelSettingsBody: document.getElementById('modelSettingsBody'),
         searchSettingsToggle: document.getElementById('searchSettingsToggle'),
@@ -3612,6 +3652,9 @@
         populateSearchProviderOptions();
         el.searchMaxResultsInput.value = state.searchOptions.maxResults;
         el.searchMaxCharsInput.value = state.searchOptions.maxCharacters;
+        el.searchModeSelect.value = state.searchOptions.mode;
+        el.searchMaxRoundsInput.value = state.searchOptions.maxRounds;
+        el.searchQueriesPerRoundInput.value = state.searchOptions.maxQueriesPerRound;
         const sp = SEARCH_PROVIDERS[state.searchProvider] || null;
         el.searchProviderSelect.value = state.searchProvider;
         el.searchKeyWrap.style.display = sp && sp.requiresKey ? 'block' : 'none';
@@ -4043,6 +4086,129 @@
         return lines.join('\n');
       }
 
+      // Agentic search: the model emits bare "SEARCH: <query>" lines when
+      // it wants results; we execute them and loop its reply back with
+      // the results. Strict all-lines rule prevents prose answers that
+      // merely mention SEARCH: from being mistaken for requests.
+      function parseSearchRequests(text, maxQueries = 3) {
+        if (typeof text !== 'string') return [];
+        const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+        if (!lines.length || lines.length > 5) return [];
+        const queries = [];
+        for (const line of lines) {
+          const m = line.match(/^SEARCH:\s*(.+)$/i);
+          if (!m) return [];
+          queries.push(m[1].trim());
+        }
+        return queries.slice(0, maxQueries);
+      }
+
+      function buildAgenticResultsBlock(searches, sourceLabel, isLastRound, maxQueriesPerRound = 3) {
+        const lines = [
+          `Web search results retrieved just now via ${sourceLabel}:`,
+          'Cite sources inline like [1], [2] using the numbering below.',
+          isLastRound
+            ? 'This was the final search round. Answer the user now; do not emit SEARCH lines.'
+            : `If you still need more information, respond with ONLY SEARCH: <query> lines (at most ${maxQueriesPerRound}). Otherwise answer the user now.`
+        ];
+        let n = 0;
+        for (const s of searches) {
+          lines.push(`\nResults for "${s.query}":`);
+          for (const r of s.results) {
+            n++;
+            lines.push(`[${n}] ${r.title || r.url} — ${r.url}`);
+            if (r.snippet) lines.push(r.snippet);
+          }
+        }
+        return lines.join('\n');
+      }
+
+      async function callAgenticSearch({ prov, cfg, apiKey, ancestors, modelId, signal, clientSearch, searchKey }) {
+        const MAX_ROUNDS = state.searchOptions.maxRounds;
+        const baseSystem = state.systemPrompt.trim();
+        const toolInstruction = [
+          `You have access to a web search tool (${clientSearch.label}).`,
+          'If external or current facts would improve your answer, respond with ONLY search requests, one per line, in exactly this format:',
+          'SEARCH: <query>',
+          `Emit at most ${state.searchOptions.maxQueriesPerRound} queries. After seeing results you may search again with follow-up SEARCH lines.`,
+          'If no search is needed, answer normally and do not emit SEARCH lines.'
+        ].join('\n');
+
+        const callModel = (systemPrompt) => prov.call({
+          apiKey,
+          modelId,
+          endpoint: cfg.endpoint,
+          ancestors,
+          systemPrompt,
+          webSearch: false,
+          signal
+        });
+
+        const searches = [];
+        let systemPrompt = baseSystem + '\n\n' + toolInstruction;
+        let finalReply = null;
+
+        for (let round = 1; round <= MAX_ROUNDS; round++) {
+          const reply = await callModel(systemPrompt);
+          const queries = parseSearchRequests(reply.text, state.searchOptions.maxQueriesPerRound);
+          if (!queries.length) { finalReply = reply; break; }
+
+          const settled = await Promise.allSettled(queries.map(q => clientSearch.search(q, {
+            apiKey: searchKey,
+            signal,
+            maxResults: state.searchOptions.maxResults,
+            maxCharacters: state.searchOptions.maxCharacters
+          })));
+          const roundSearches = [];
+          settled.forEach((res, i) => {
+            if (res.status === 'rejected') {
+              if (res.reason?.name === 'AbortError') throw res.reason;
+              console.warn('Agentic search failed:', queries[i], res.reason);
+              return;
+            }
+            const results = (res.value || []).map(r => ({
+              ...r,
+              snippet: (r.snippet || '').slice(0, state.searchOptions.maxCharacters)
+            }));
+            if (results.length) {
+              roundSearches.push({ round, query: queries[i], source: clientSearch.label, results });
+            }
+          });
+
+          if (!roundSearches.length) {
+            finalReply = await callModel(baseSystem +
+              '\n\nWeb search is currently unavailable. Answer the user normally without emitting SEARCH lines.');
+            break;
+          }
+          searches.push(...roundSearches);
+          const isLast = round === MAX_ROUNDS;
+          systemPrompt = baseSystem + '\n\n' +
+            buildAgenticResultsBlock(searches, clientSearch.label, isLast, state.searchOptions.maxQueriesPerRound);
+          if (isLast) {
+            finalReply = await callModel(systemPrompt);
+            break;
+          }
+        }
+        if (!finalReply) finalReply = await callModel(systemPrompt);
+
+        if (searches.length) {
+          const byUrl = new Map();
+          for (const s of searches) {
+            for (const r of s.results) {
+              if (!byUrl.has(r.url)) byUrl.set(r.url, { title: r.title || r.url, uri: r.url });
+            }
+          }
+          if (!finalReply.grounding) {
+            finalReply.grounding = {
+              queries: searches.map(s => s.query),
+              sources: [...byUrl.values()]
+            };
+          }
+          finalReply.searches = searches;
+        }
+        return finalReply;
+      }
+
       async function callActiveProvider(ancestors, modelId, signal) {
         const prov = activeProvider();
         const cfg = activeConfig();
@@ -4058,6 +4224,17 @@
         const clientSearch = state.webSearch && state.searchProvider !== 'auto'
           ? SEARCH_PROVIDERS[state.searchProvider]
           : null;
+        if (clientSearch && state.searchOptions.mode === 'agentic') {
+          const searchKey = (state.searchConfigs[state.searchProvider]?.apiKey || '').trim();
+          if (clientSearch.requiresKey && !searchKey) {
+            showGlobalError(`Web search is set to ${clientSearch.label} but no search API key is saved. Add one in Config → Search Settings. Continuing without search results.`);
+          } else {
+            return await callAgenticSearch({
+              prov, cfg, apiKey, ancestors, modelId, signal, clientSearch, searchKey
+            });
+          }
+        }
+
         let systemPrompt = state.systemPrompt.trim();
         let searchGrounding = null;
 
@@ -4226,6 +4403,7 @@
             text: reply.text,
             rawParts: reply.rawParts || null,
             grounding: reply.grounding || null,
+            searches: reply.searches || null,
             createdAt: Date.now(),
             childrenIds: [],
             error: null
@@ -4447,7 +4625,23 @@
             createdAt: typeof val.createdAt === 'number' ? val.createdAt : Date.now(),
             editedFromId: typeof val.editedFromId === 'string' ? val.editedFromId : null,
             childrenIds: Array.isArray(val.childrenIds) ? [...val.childrenIds] : [],
-            error: typeof val.error === 'string' ? val.error : null
+            error: typeof val.error === 'string' ? val.error : null,
+            searches: Array.isArray(val.searches)
+              ? val.searches
+                  .filter(s => s && typeof s.query === 'string')
+                  .map(s => ({
+                    round: typeof s.round === 'number' ? s.round : 1,
+                    query: s.query,
+                    source: typeof s.source === 'string' ? s.source : '',
+                    results: (Array.isArray(s.results) ? s.results : [])
+                      .filter(r => r && typeof r.url === 'string' && /^https?:\/\//i.test(r.url))
+                      .map(r => ({
+                        title: typeof r.title === 'string' ? r.title : '',
+                        url: r.url,
+                        snippet: typeof r.snippet === 'string' ? r.snippet : ''
+                      }))
+                  }))
+              : null
           };
         }
 
@@ -4711,6 +4905,16 @@
         return `<div class="post-attachments">${imageHtml}${textHtml}</div>`;
       }
 
+      function renderSearchesHtml(searches) {
+        if (!Array.isArray(searches) || !searches.length) return '';
+        const sourceLabel = searches[0].source || 'web';
+        const rows = searches.map((s, i) => {
+          const count = Array.isArray(s.results) ? s.results.length : 0;
+          return `<div class="search-term">${i + 1}. "${escapeHtml(s.query)}" <span class="search-count">— ${count} result${count === 1 ? '' : 's'}</span></div>`;
+        }).join('');
+        return `<div class="grounding-box"><div class="grounding-queries">🔍 LLM searches (${escapeHtml(sourceLabel)})</div><div class="search-term-list">${rows}</div></div>`;
+      }
+
       function renderGroundingHtml(grounding) {
         if (!grounding) return '';
         const queries = Array.isArray(grounding.queries) ? grounding.queries : [];
@@ -4829,6 +5033,7 @@
                 <div class="post-content${isExpanded ? '' : ' collapsed'}">${renderMarkdown(post.text)}</div>
               ` : ''}
               ${renderImageAttachments(post.attachments)}
+              ${renderSearchesHtml(post.searches)}
               ${renderGroundingHtml(post.grounding)}
             `}
             ${post.error ? `
@@ -5351,15 +5556,27 @@
 
       function handleSearchOptionsChange() {
         state.searchOptions = clampSearchOptions({
+          mode: state.searchOptions.mode,
           maxResults: el.searchMaxResultsInput.value,
-          maxCharacters: el.searchMaxCharsInput.value
+          maxCharacters: el.searchMaxCharsInput.value,
+          maxRounds: el.searchMaxRoundsInput.value,
+          maxQueriesPerRound: el.searchQueriesPerRoundInput.value
         });
         el.searchMaxResultsInput.value = state.searchOptions.maxResults;
         el.searchMaxCharsInput.value = state.searchOptions.maxCharacters;
+        el.searchMaxRoundsInput.value = state.searchOptions.maxRounds;
+        el.searchQueriesPerRoundInput.value = state.searchOptions.maxQueriesPerRound;
         saveSearchOptions();
       }
       el.searchMaxResultsInput.addEventListener('change', handleSearchOptionsChange);
       el.searchMaxCharsInput.addEventListener('change', handleSearchOptionsChange);
+      el.searchMaxRoundsInput.addEventListener('change', handleSearchOptionsChange);
+      el.searchQueriesPerRoundInput.addEventListener('change', handleSearchOptionsChange);
+
+      el.searchModeSelect.addEventListener('change', () => {
+        state.searchOptions.mode = el.searchModeSelect.value === 'simple' ? 'simple' : 'agentic';
+        saveSearchOptions();
+      });
 
       for (const key of ['model', 'search', 'other']) {
         panelElements(key).toggle.addEventListener('click', () => {
