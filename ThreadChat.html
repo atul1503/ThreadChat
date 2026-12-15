@@ -45,7 +45,7 @@
       max-width: 1600px;
       margin: 0 auto;
       display: grid;
-      grid-template-columns: 256px minmax(0, 1fr);
+      grid-template-columns: var(--sidebar-width, 256px) minmax(0, 1fr);
       min-height: 100vh;
       min-height: 100dvh;
     }
@@ -1037,59 +1037,227 @@
       gap: 8px;
     }
 
-    .bookmark-item {
+    /* Bookmarks mirror the main chat tree: folders render like branch
+       groups (thread-line indent), bookmarked posts like mini posts. */
+    .bookmark-folder {
       display: flex;
-      align-items: flex-start;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      background: var(--surface);
-      overflow: hidden;
+      flex-direction: column;
+      gap: 2px;
     }
 
-    .bookmark-item.active {
-      border: 2px solid var(--accent);
-      background: rgba(29, 155, 240, 0.14);
-      box-shadow: 0 0 0 1px rgba(29, 155, 240, 0.18);
-    }
-
-    .bookmark-item.active .bookmark-open-btn {
-      padding: 9px;
-    }
-
-    .bookmark-open-btn {
-      flex: 1;
-      min-width: 0;
-      padding: 10px;
-      border: 0;
-      border-radius: 9px;
-      background: transparent;
-      color: var(--text);
-      font: inherit;
-      font-size: 12px;
-      text-align: left;
+    .bookmark-folder-head {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 8px;
+      border-radius: 8px;
       cursor: pointer;
     }
 
-    .bookmark-open-btn:hover {
-      background: rgba(29, 155, 240, 0.12);
-      color: var(--accent);
+    .bookmark-folder-head:hover {
+      background: rgba(255, 255, 255, 0.04);
     }
 
-    .bookmark-kind {
-      display: block;
+    .bm-chev {
+      background: transparent;
+      border: none;
       color: var(--muted);
+      cursor: pointer;
+      padding: 6px 4px;
       font-size: 10px;
-      font-weight: 700;
-      text-transform: uppercase;
+      flex-shrink: 0;
+      width: 20px;
+      text-align: center;
     }
 
-    .bookmark-preview {
+    .bm-icon {
+      font-size: 13px;
+      width: 18px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+
+    .bm-folder-title {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 700;
+      font-size: 13px;
+    }
+
+    .bm-menu-btn {
+      margin-left: auto;
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 14px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    .bm-menu-btn:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .bookmark-menu {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin: 2px 0 4px 30px;
+      padding: 6px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+    }
+
+    .bookmark-menu-item {
+      text-align: left;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font: inherit;
+      font-size: 13px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      width: 100%;
+    }
+
+    .bookmark-menu-item:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .bm-post-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      padding: 6px 8px;
+      border-radius: 10px;
+    }
+
+    .bm-post-row:hover {
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .bm-post-row.active {
+      background: rgba(29, 155, 240, 0.14);
+      box-shadow: inset 2px 0 0 var(--accent);
+    }
+
+    .bm-avatar {
+      width: 26px;
+      height: 26px;
+      font-size: 11px;
+      margin-top: 1px;
+    }
+
+    .bm-post-main {
+      flex: 1;
+      min-width: 0;
+      cursor: pointer;
+    }
+
+    .bm-post-head {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      font-size: 12px;
+      min-width: 0;
+    }
+
+    .bm-post-name {
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .bm-post-handle {
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bm-post-time {
+      color: var(--muted);
+      font-size: 11px;
+      margin-left: auto;
+      white-space: nowrap;
+      flex-shrink: 0;
+      padding-left: 6px;
+    }
+
+    .bm-post-preview {
+      font-size: 12.5px;
+      line-height: 1.35;
+      opacity: 0.88;
       display: -webkit-box;
       overflow: hidden;
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 2;
       overflow-wrap: anywhere;
     }
+
+    #sidebarResizeHandle {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 10px;
+      height: 100%;
+      cursor: ew-resize;
+      touch-action: none;
+      z-index: 5;
+    }
+
+    #sidebarResizeHandle:hover {
+      background: rgba(29, 155, 240, 0.25);
+    }
+
+    .bookmark-rename-input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .bookmark-children {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin-left: 14px;
+      padding-left: 10px;
+      border-left: 2px solid var(--thread-line);
+    }
+
+    .bookmark-move-picker {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin: 4px 0 4px 26px;
+      padding: 6px;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+    }
+
+    .bookmark-move-target {
+      width: 100%;
+      justify-content: flex-start;
+      text-align: left;
+    }
+
+    .bookmark-nav {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 2px 8px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 6px;
+    }
+
+    /* (post bookmark rows use the .bm-row tree styles above) */
 
     .notification-count {
       display: inline-flex;
@@ -1551,6 +1719,19 @@
         max-height: 92dvh;
         border-radius: 14px;
       }
+
+      #sidebarResizeHandle {
+        display: none;
+      }
+
+      .bm-menu-btn {
+        min-height: 38px;
+        padding: 10px 12px;
+      }
+
+      .bookmark-menu-item {
+        padding: 11px 10px;
+      }
     }
   </style>
 </head>
@@ -1721,6 +1902,9 @@
           <div id="bookmarkList" class="bookmark-list">
             <div class="hint">Bookmark a post to save it here.</div>
           </div>
+          <div class="row" style="justify-content:flex-start;margin-top:8px;">
+            <button id="newBookmarkFolderBtn" class="btn btn-sm" type="button" title="Create a folder in the current folder (folders can nest)">+ Folder</button>
+          </div>
         </div>
       </div>
 
@@ -1745,6 +1929,7 @@
           </div>
         </div>
       </div>
+      <div id="sidebarResizeHandle" title="Drag to resize sidebar"></div>
     </aside>
 
     <!-- Wide Main Chat Window -->
@@ -1889,6 +2074,11 @@
       const rootAttachments = [];
       const replyDraftAttachments = new Map();
       const expandedPosts = new Set();
+      let editingBookmarkFolderId = null;
+      let movingBookmarkEntryId = null;
+      let openBookmarkMenuId = null;
+      let bookmarkNavFolderId = null;
+      let movePickerFolderId = null;
 
       function renderAttachmentPreviews(container, attachments) {
         container.innerHTML = '';
@@ -2038,7 +2228,9 @@
         SEARCH_PROVIDER: 'threadchat_search_provider',
         SEARCH_CONFIGS: 'threadchat_search_configs_v1',
         SEARCH_OPTIONS: 'threadchat_search_options_v1',
-        PANELS_EXPANDED: 'threadchat_panels_expanded_v1'
+        PANELS_EXPANDED: 'threadchat_panels_expanded_v1',
+        SIDEBAR_WIDTH: 'threadchat_sidebar_width_v1',
+        BOOKMARK_NAV_FOLDER: 'threadchat_bookmark_nav_folder_v1'
       };
       const ALL_STORAGE_KEYS = Object.values(STORAGE_KEYS);
 
@@ -3368,6 +3560,11 @@
       if (savedFocusedId && state.posts[savedFocusedId]) {
         state.focusedId = savedFocusedId;
       }
+      const savedBookmarkNav = safeStorage.get(STORAGE_KEYS.BOOKMARK_NAV_FOLDER);
+      if (savedBookmarkNav &&
+          state.bookmarks.some(b => b.id === savedBookmarkNav && b.type === 'folder')) {
+        bookmarkNavFolderId = savedBookmarkNav;
+      }
 
       const el = {
         appShell: document.getElementById('appShell'),
@@ -3429,6 +3626,7 @@
         historyStats: document.getElementById('historyStats'),
         bookmarksPanel: document.getElementById('bookmarksPanel'),
         bookmarkCount: document.getElementById('bookmarkCount'),
+        newBookmarkFolderBtn: document.getElementById('newBookmarkFolderBtn'),
         bookmarkList: document.getElementById('bookmarkList'),
         exportBtn: document.getElementById('exportBtn'),
         importBtn: document.getElementById('importBtn'),
@@ -3868,6 +4066,40 @@
         syncWebSearchUI();
       }
 
+      function applySidebarWidth(width) {
+        const n = Number(width);
+        if (!Number.isFinite(n) || n <= 0) return null;
+        const clamped = Math.min(520, Math.max(220, Math.round(n)));
+        el.appShell.style.setProperty('--sidebar-width', `${clamped}px`);
+        return clamped;
+      }
+
+      function initSidebarResize() {
+        const handle = document.getElementById('sidebarResizeHandle');
+        if (!handle) return;
+        let dragging = false;
+        handle.addEventListener('pointerdown', (e) => {
+          if (isMobileViewport()) return;
+          dragging = true;
+          try { handle.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
+          e.preventDefault();
+        });
+        handle.addEventListener('pointermove', (e) => {
+          if (!dragging) return;
+          const rect = el.appShell.getBoundingClientRect();
+          applySidebarWidth(e.clientX - rect.left);
+        });
+        const stop = (e) => {
+          if (!dragging) return;
+          dragging = false;
+          const rect = el.appShell.getBoundingClientRect();
+          const w = applySidebarWidth(e.clientX - rect.left);
+          if (w) safeStorage.set(STORAGE_KEYS.SIDEBAR_WIDTH, String(w));
+        };
+        handle.addEventListener('pointerup', stop);
+        handle.addEventListener('pointercancel', stop);
+      }
+
       function applySidebarState() {
         el.configSidebarView.hidden = state.sidebarView !== 'config';
         el.bookmarksSidebarView.hidden = state.sidebarView !== 'bookmarks';
@@ -3956,18 +4188,66 @@
 
       function normalizeBookmarks(bookmarks, posts) {
         if (!Array.isArray(bookmarks)) return [];
-        const normalized = [];
+        const entries = [];
+        const byId = new Map();
+        // Folders first so parent lookups work regardless of input order.
+        // Legacy entries ({type:'post'} without id/parentId) are upgraded.
         for (const bookmark of bookmarks) {
-          if (!bookmark || bookmark.type !== 'post' ||
-              typeof bookmark.postId !== 'string' || !posts[bookmark.postId]) continue;
-          if (normalized.some(item => item.postId === bookmark.postId)) continue;
-          normalized.push({
+          if (!bookmark || typeof bookmark !== 'object' || bookmark.type !== 'folder') continue;
+          const id = typeof bookmark.id === 'string' && bookmark.id ? bookmark.id : uid();
+          if (byId.has(id)) continue;
+          const entry = {
+            id,
+            type: 'folder',
+            name: typeof bookmark.name === 'string' && bookmark.name.trim()
+              ? bookmark.name.trim() : 'Untitled',
+            parentId: typeof bookmark.parentId === 'string' ? bookmark.parentId : null,
+            collapsed: bookmark.collapsed === true,
+            createdAt: typeof bookmark.createdAt === 'number' ? bookmark.createdAt : Date.now()
+          };
+          byId.set(id, entry);
+          entries.push(entry);
+        }
+        const seenPosts = new Set();
+        for (const bookmark of bookmarks) {
+          if (!bookmark || typeof bookmark !== 'object' || bookmark.type !== 'post') continue;
+          if (typeof bookmark.postId !== 'string' || !posts[bookmark.postId] ||
+              seenPosts.has(bookmark.postId)) continue;
+          seenPosts.add(bookmark.postId);
+          const id = typeof bookmark.id === 'string' && bookmark.id && !byId.has(bookmark.id)
+            ? bookmark.id : uid();
+          const entry = {
+            id,
             type: 'post',
             postId: bookmark.postId,
+            parentId: typeof bookmark.parentId === 'string' ? bookmark.parentId : null,
             createdAt: typeof bookmark.createdAt === 'number' ? bookmark.createdAt : Date.now()
-          });
+          };
+          byId.set(id, entry);
+          entries.push(entry);
         }
-        return normalized;
+        // Parent pointers must reference folders; break cycles/deep chains.
+        const depthOf = (entry) => {
+          let depth = 0;
+          let cur = entry;
+          const seen = new Set();
+          while (cur && cur.parentId && byId.has(cur.parentId)) {
+            if (seen.has(cur.id)) return Infinity;
+            seen.add(cur.id);
+            cur = byId.get(cur.parentId);
+            depth++;
+            if (depth > 25) return Infinity;
+          }
+          return depth;
+        };
+        for (const entry of entries) {
+          const parent = entry.parentId ? byId.get(entry.parentId) : null;
+          if (!parent || parent.type !== 'folder') entry.parentId = null;
+        }
+        for (const entry of entries) {
+          if (!Number.isFinite(depthOf(entry))) entry.parentId = null;
+        }
+        return entries;
       }
 
       function normalizeNotifications(notifications, posts) {
@@ -4095,19 +4375,23 @@
       }
 
       function isBookmarked(postId) {
-        return state.bookmarks.some(bookmark => bookmark.postId === postId);
+        return state.bookmarks.some(
+          bookmark => bookmark.type === 'post' && bookmark.postId === postId
+        );
       }
 
       function toggleBookmark(post) {
         const existingIndex = state.bookmarks.findIndex(
-          bookmark => bookmark.postId === post.id
+          bookmark => bookmark.type === 'post' && bookmark.postId === post.id
         );
         if (existingIndex >= 0) {
           state.bookmarks.splice(existingIndex, 1);
         } else {
           state.bookmarks.unshift({
+            id: uid(),
             type: 'post',
             postId: post.id,
+            parentId: null,
             createdAt: Date.now()
           });
         }
@@ -4115,10 +4399,94 @@
         render();
       }
 
+      function bookmarkPath(entry) {
+        const parts = [];
+        let cur = entry;
+        const seen = new Set();
+        while (cur && !seen.has(cur.id)) {
+          seen.add(cur.id);
+          if (cur.type === 'folder') {
+            parts.unshift(cur.name);
+          } else {
+            const p = state.posts[cur.postId];
+            parts.unshift(p ? (p.text || 'Post').replace(/\s+/g, ' ').trim().slice(0, 60) : 'Post');
+          }
+          cur = cur.parentId ? state.bookmarks.find(b => b.id === cur.parentId) : null;
+        }
+        return parts.join('/');
+      }
+
+      function bookmarkChildrenOf(parentId) {
+        const target = parentId || null;
+        return state.bookmarks.filter(b => (b.parentId || null) === target);
+      }
+
+      function bookmarkDescendantIds(entryId) {
+        const ids = new Set();
+        const stack = [entryId];
+        while (stack.length) {
+          const cur = stack.pop();
+          for (const child of bookmarkChildrenOf(cur)) {
+            if (!ids.has(child.id)) {
+              ids.add(child.id);
+              stack.push(child.id);
+            }
+          }
+        }
+        return ids;
+      }
+
+      function setBookmarkNav(folderId) {
+        bookmarkNavFolderId = folderId || null;
+        safeStorage.set(STORAGE_KEYS.BOOKMARK_NAV_FOLDER, bookmarkNavFolderId || '');
+        renderBookmarkList();
+      }
+
+      function createBookmarkFolder(parentId = null) {
+        const folder = {
+          id: uid(),
+          type: 'folder',
+          name: 'Untitled',
+          parentId: parentId || null,
+          collapsed: false,
+          createdAt: Date.now()
+        };
+        state.bookmarks.push(folder);
+        editingBookmarkFolderId = folder.id;
+        if (parentId && parentId !== bookmarkNavFolderId) {
+          bookmarkNavFolderId = parentId;
+          safeStorage.set(STORAGE_KEYS.BOOKMARK_NAV_FOLDER, bookmarkNavFolderId || '');
+        }
+        saveTree();
+        openSidebarView('bookmarks');
+        renderBookmarkList();
+      }
+
+      function deleteBookmarkFolder(folderId) {
+        const folder = state.bookmarks.find(b => b.id === folderId && b.type === 'folder');
+        if (!folder) return;
+        if (!confirm(`Delete folder "${folder.name}"? Posts inside move up one level.`)) return;
+        for (const child of bookmarkChildrenOf(folderId)) {
+          child.parentId = folder.parentId || null;
+        }
+        const wasCurrentFolder = bookmarkNavFolderId === folderId;
+        state.bookmarks = state.bookmarks.filter(b => b.id !== folderId);
+        if (editingBookmarkFolderId === folderId) editingBookmarkFolderId = null;
+        if (movingBookmarkEntryId === folderId) movingBookmarkEntryId = null;
+        if (openBookmarkMenuId === folderId) openBookmarkMenuId = null;
+        if (wasCurrentFolder) {
+          bookmarkNavFolderId = folder.parentId || null;
+          safeStorage.set(STORAGE_KEYS.BOOKMARK_NAV_FOLDER, bookmarkNavFolderId || '');
+        }
+        saveTree();
+        render();
+      }
+
       function renderBookmarkList() {
-        el.bookmarkCount.textContent = String(state.bookmarks.length);
+        const postCount = state.bookmarks.filter(b => b.type === 'post').length;
+        el.bookmarkCount.textContent = String(postCount);
         el.bookmarkList.replaceChildren();
-        if (state.bookmarks.length === 0) {
+        if (!state.bookmarks.length) {
           const empty = document.createElement('div');
           empty.className = 'hint';
           empty.textContent = 'Bookmark a post to save it here.';
@@ -4126,39 +4494,331 @@
           return;
         }
 
-        for (const bookmark of state.bookmarks) {
-          const post = state.posts[bookmark.postId];
-          if (!post) continue;
-
-          const item = document.createElement('div');
-          item.className = 'bookmark-item';
-          if (state.focusedId === post.id) {
-            item.classList.add('active');
+        const renderEntryMenu = (entry, container) => {
+          const menu = document.createElement('div');
+          menu.className = 'bookmark-menu';
+          const addItem = (label, title, handler) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'bookmark-menu-item';
+            btn.textContent = label;
+            btn.title = title;
+            btn.addEventListener('click', handler);
+            menu.appendChild(btn);
+          };
+          if (entry.type === 'folder') {
+            addItem('＋ New subfolder', 'New subfolder inside this folder', () => {
+              openBookmarkMenuId = null;
+              createBookmarkFolder(entry.id);
+            });
+            addItem('✎ Rename', 'Rename folder', () => {
+              openBookmarkMenuId = null;
+              editingBookmarkFolderId = entry.id;
+              renderBookmarkList();
+            });
           }
+          addItem('⤴ Move', 'Move to a folder', () => {
+            const nextMoving = movingBookmarkEntryId === entry.id ? null : entry.id;
+            movingBookmarkEntryId = nextMoving;
+            if (nextMoving) movePickerFolderId = entry.parentId || null;
+            openBookmarkMenuId = null;
+            renderBookmarkList();
+          });
+          if (entry.type === 'folder') {
+            addItem('🗑 Delete', 'Delete folder', () => {
+              openBookmarkMenuId = null;
+              deleteBookmarkFolder(entry.id);
+            });
+          }
+          container.appendChild(menu);
+        };
 
-          const openButton = document.createElement('button');
-          openButton.type = 'button';
-          openButton.className = 'bookmark-open-btn';
-          openButton.title = 'Open bookmarked post';
-          openButton.setAttribute('aria-current', state.focusedId === post.id ? 'true' : 'false');
+        const renderMovePicker = (entry, container) => {
+          const forbidden = entry.type === 'folder'
+            ? new Set([entry.id, ...bookmarkDescendantIds(entry.id)])
+            : new Set([entry.id]);
+          if (movePickerFolderId && (forbidden.has(movePickerFolderId) ||
+              !state.bookmarks.some(b => b.id === movePickerFolderId && b.type === 'folder'))) {
+            movePickerFolderId = null;
+          }
+          const picker = document.createElement('div');
+          picker.className = 'bookmark-move-picker';
+          const mkBtn = (label, title, handler, primary = false) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn btn-sm' + (primary ? ' btn-primary' : '');
+            btn.textContent = label;
+            btn.title = title;
+            btn.addEventListener('click', handler);
+            return btn;
+          };
+          const head = document.createElement('div');
+          head.className = 'bookmark-nav';
+          const currentFolder = movePickerFolderId
+            ? state.bookmarks.find(b => b.id === movePickerFolderId && b.type === 'folder')
+            : null;
+          if (currentFolder) {
+            head.appendChild(mkBtn('← Root', 'Go to root', () => {
+              movePickerFolderId = null;
+              renderBookmarkList();
+            }));
+            if (currentFolder.parentId && !forbidden.has(currentFolder.parentId) &&
+                state.bookmarks.some(b => b.id === currentFolder.parentId && b.type === 'folder')) {
+              head.appendChild(mkBtn('↑ Parent', 'Go to parent folder', () => {
+                movePickerFolderId = currentFolder.parentId;
+                renderBookmarkList();
+              }));
+            }
+          }
+          const headTitle = document.createElement('span');
+          headTitle.className = 'bm-folder-title';
+          headTitle.textContent = currentFolder ? `currentPath: ${currentFolder.name}` : 'currentPath: Root';
+          head.appendChild(headTitle);
+          picker.appendChild(head);
 
-          const kind = document.createElement('span');
-          kind.className = 'bookmark-kind';
-          kind.textContent = state.focusedId === post.id ? 'Viewing now' : 'Post';
-          const preview = document.createElement('span');
-          preview.className = 'bookmark-preview';
-          preview.textContent = post.text || (post.attachments && post.attachments.length ? 'Image attachment' : '(Empty post)');
-          openButton.append(kind, preview);
-          openButton.addEventListener('click', () => {
+          const subs = bookmarkChildrenOf(movePickerFolderId)
+            .filter(b => b.type === 'folder' && !forbidden.has(b.id));
+          if (!subs.length) {
+            const empty = document.createElement('div');
+            empty.className = 'hint';
+            empty.textContent = 'No subfolders here';
+            picker.appendChild(empty);
+          }
+          for (const f of subs) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'bookmark-menu-item';
+            btn.textContent = `📁 ${f.name}`;
+            btn.title = bookmarkPath(f);
+            btn.addEventListener('click', () => {
+              movePickerFolderId = f.id;
+              renderBookmarkList();
+            });
+            picker.appendChild(btn);
+          }
+          const actionsRow = document.createElement('div');
+          actionsRow.className = 'row';
+          actionsRow.appendChild(mkBtn('Move here', 'Move into the folder shown above', () => {
+            entry.parentId = movePickerFolderId;
+            movingBookmarkEntryId = null;
+            saveTree();
+            renderBookmarkList();
+          }, true));
+          actionsRow.appendChild(mkBtn('Cancel', 'Cancel move', () => {
+            movingBookmarkEntryId = null;
+            renderBookmarkList();
+          }));
+          picker.appendChild(actionsRow);
+          container.appendChild(picker);
+        };
+
+        const renderPostEntry = (entry, container) => {
+          const post = state.posts[entry.postId];
+          if (!post) return;
+          const meta = getPostMeta(post);
+          const wrap = document.createElement('div');
+          const row = document.createElement('div');
+          row.className = 'bm-post-row' + (state.focusedId === post.id ? ' active' : '');
+
+          const avatar = document.createElement('div');
+          avatar.className = `avatar bm-avatar ${meta.avatarClass}`;
+          avatar.textContent = (meta.name || '?').slice(0, 1).toUpperCase();
+
+          const main = document.createElement('div');
+          main.className = 'bm-post-main';
+          main.title = bookmarkPath(entry);
+          main.addEventListener('click', () => {
             state.focusedId = post.id;
             state.replyingToId = null;
             state.editingId = null;
             closeMobileSidebar();
             render();
           });
+          const headLine = document.createElement('div');
+          headLine.className = 'bm-post-head';
+          const name = document.createElement('span');
+          name.className = 'bm-post-name';
+          name.textContent = meta.name;
+          const handle = document.createElement('span');
+          handle.className = 'bm-post-handle';
+          handle.textContent = meta.handle;
+          const time = document.createElement('span');
+          time.className = 'bm-post-time';
+          time.textContent = formatTime(post.createdAt);
+          headLine.append(name, handle, time);
+          const preview = document.createElement('div');
+          preview.className = 'bm-post-preview';
+          preview.textContent = post.text ||
+            (post.attachments && post.attachments.length ? 'Image attachment' : '(Empty post)');
+          main.append(headLine, preview);
 
-          item.appendChild(openButton);
-          el.bookmarkList.appendChild(item);
+          const menuBtn = document.createElement('button');
+          menuBtn.type = 'button';
+          menuBtn.className = 'bm-menu-btn';
+          menuBtn.textContent = '⋯';
+          menuBtn.title = 'Bookmark actions';
+          menuBtn.setAttribute('aria-label', 'Bookmark actions');
+          menuBtn.setAttribute('aria-expanded', openBookmarkMenuId === entry.id ? 'true' : 'false');
+          menuBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openBookmarkMenuId = openBookmarkMenuId === entry.id ? null : entry.id;
+            if (openBookmarkMenuId) movingBookmarkEntryId = null;
+            renderBookmarkList();
+          });
+
+          row.append(avatar, main, menuBtn);
+          wrap.appendChild(row);
+          if (openBookmarkMenuId === entry.id) renderEntryMenu(entry, wrap);
+          if (movingBookmarkEntryId === entry.id) renderMovePicker(entry, wrap);
+          container.appendChild(wrap);
+        };
+
+        const renderFolder = (folder, container) => {
+          const wrap = document.createElement('div');
+          wrap.className = 'bookmark-folder';
+          const head = document.createElement('div');
+          head.className = 'bookmark-folder-head';
+
+          // No expand/collapse: clicking the icon/name navigates into the folder.
+
+          if (editingBookmarkFolderId === folder.id) {
+            head.appendChild(makeBookmarkRenameInput(folder));
+          } else {
+            const icon = document.createElement('span');
+            icon.className = 'bm-icon';
+            icon.textContent = '📁';
+            icon.addEventListener('click', () => setBookmarkNav(folder.id));
+            const name = document.createElement('span');
+            name.className = 'bm-folder-title';
+            name.textContent = folder.name;
+            name.title = bookmarkPath(folder);
+            name.addEventListener('click', () => setBookmarkNav(folder.id));
+            head.append(icon, name);
+          }
+
+          const menuBtn = document.createElement('button');
+          menuBtn.type = 'button';
+          menuBtn.className = 'bm-menu-btn';
+          menuBtn.textContent = '⋯';
+          menuBtn.title = 'Folder actions';
+          menuBtn.setAttribute('aria-label', `Actions for ${folder.name}`);
+          menuBtn.setAttribute('aria-expanded', openBookmarkMenuId === folder.id ? 'true' : 'false');
+          menuBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openBookmarkMenuId = openBookmarkMenuId === folder.id ? null : folder.id;
+            if (openBookmarkMenuId) movingBookmarkEntryId = null;
+            renderBookmarkList();
+          });
+          head.appendChild(menuBtn);
+          wrap.appendChild(head);
+
+          if (openBookmarkMenuId === folder.id) renderEntryMenu(folder, wrap);
+          if (movingBookmarkEntryId === folder.id) renderMovePicker(folder, wrap);
+
+          // Contents are shown by navigating into the folder, not inline.
+          container.appendChild(wrap);
+        };
+
+        const makeBookmarkRenameInput = (folder) => {
+          const input = document.createElement('input');
+          input.type = 'text';
+          input.className = 'bookmark-rename-input';
+          input.value = folder.name;
+          input.setAttribute('aria-label', 'Folder name');
+          let done = false;
+          const commit = (save) => {
+            if (done) return;
+            done = true;
+            if (save) {
+              const name = input.value.trim();
+              if (name) folder.name = name;
+            }
+            editingBookmarkFolderId = null;
+            saveTree();
+            renderBookmarkList();
+          };
+          input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') commit(true);
+            else if (e.key === 'Escape') commit(false);
+          });
+          input.addEventListener('blur', () => commit(true));
+          queueMicrotask(() => { input.focus(); input.select(); });
+          return input;
+        };
+
+        const renderNavHeader = (container) => {
+          const current = state.bookmarks.find(b => b.id === bookmarkNavFolderId && b.type === 'folder');
+          if (!current) return;
+          const wrap = document.createElement('div');
+          const nav = document.createElement('div');
+          nav.className = 'bookmark-nav';
+          const mkBtn = (label, title, handler) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn btn-sm';
+            btn.textContent = label;
+            btn.title = title;
+            btn.addEventListener('click', handler);
+            return btn;
+          };
+          nav.appendChild(mkBtn('← Root', 'Go to root bookmarks', () => setBookmarkNav(null)));
+          if (current.parentId &&
+              state.bookmarks.some(b => b.id === current.parentId && b.type === 'folder')) {
+            nav.appendChild(mkBtn('↑ Parent', 'Go to parent folder', () => setBookmarkNav(current.parentId)));
+          }
+          if (editingBookmarkFolderId === current.id) {
+            nav.appendChild(makeBookmarkRenameInput(current));
+          } else {
+            const title = document.createElement('span');
+            title.className = 'bm-folder-title';
+            title.textContent = `currentPath: ${current.name}`;
+            title.title = bookmarkPath(current);
+            const menuBtn = document.createElement('button');
+            menuBtn.type = 'button';
+            menuBtn.className = 'bm-menu-btn';
+            menuBtn.textContent = '⋯';
+            menuBtn.title = 'Folder actions';
+            menuBtn.setAttribute('aria-label', `Actions for ${current.name}`);
+            menuBtn.setAttribute('aria-expanded', openBookmarkMenuId === current.id ? 'true' : 'false');
+            menuBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              openBookmarkMenuId = openBookmarkMenuId === current.id ? null : current.id;
+              if (openBookmarkMenuId) movingBookmarkEntryId = null;
+              renderBookmarkList();
+            });
+            nav.append(title, menuBtn);
+          }
+          wrap.appendChild(nav);
+          if (openBookmarkMenuId === current.id) renderEntryMenu(current, wrap);
+          container.appendChild(wrap);
+        };
+
+        const renderLevel = (parentId, container) => {
+          const kids = bookmarkChildrenOf(parentId);
+          const ordered = [
+            ...kids.filter(k => k.type === 'folder'),
+            ...kids.filter(k => k.type === 'post')
+          ];
+          for (const entry of ordered) {
+            if (entry.type === 'folder') renderFolder(entry, container);
+            else renderPostEntry(entry, container);
+          }
+        };
+
+        // Navigation model (mirrors focused view): only the current
+        // folder's contents are listed; leave via ← Root / ↑ Parent.
+        if (bookmarkNavFolderId &&
+            !state.bookmarks.some(b => b.id === bookmarkNavFolderId && b.type === 'folder')) {
+          bookmarkNavFolderId = null;
+          safeStorage.set(STORAGE_KEYS.BOOKMARK_NAV_FOLDER, '');
+        }
+        if (bookmarkNavFolderId) renderNavHeader(el.bookmarkList);
+        renderLevel(bookmarkNavFolderId, el.bookmarkList);
+        if (bookmarkNavFolderId && !bookmarkChildrenOf(bookmarkNavFolderId).length) {
+          const empty = document.createElement('div');
+          empty.className = 'hint';
+          empty.textContent = 'Empty folder';
+          el.bookmarkList.appendChild(empty);
         }
       }
 
@@ -4688,7 +5348,7 @@
         if (state.replyingToId === postId) state.replyingToId = null;
         if (state.editingId === postId) state.editingId = null;
         state.bookmarks = state.bookmarks.filter(
-          bookmark => bookmark.postId !== postId && bookmark.parentId !== postId
+          bookmark => !(bookmark.type === 'post' && bookmark.postId === postId)
         );
         state.notifications = state.notifications.filter(item => item.postId !== postId);
         delete state.posts[postId];
@@ -4949,11 +5609,25 @@
           }
           const newRoots = normalized.rootIds.map(rid => idMap[rid]).filter(Boolean);
           state.rootIds = [...newRoots, ...state.rootIds];
-          const importedBookmarks = normalized.bookmarks.map(bookmark => ({
-            ...bookmark,
-            postId: idMap[bookmark.postId],
-            parentId: bookmark.parentId ? idMap[bookmark.parentId] : null
-          })).filter(bookmark => bookmark.postId);
+          const folderIdMap = {};
+          for (const b of normalized.bookmarks) {
+            if (b.type === 'folder') folderIdMap[b.id] = uid();
+          }
+          const importedBookmarks = normalized.bookmarks.map(bookmark => {
+            if (bookmark.type === 'folder') {
+              return {
+                ...bookmark,
+                id: folderIdMap[bookmark.id],
+                parentId: bookmark.parentId ? (folderIdMap[bookmark.parentId] || null) : null
+              };
+            }
+            return {
+              ...bookmark,
+              id: uid(),
+              postId: idMap[bookmark.postId],
+              parentId: bookmark.parentId ? (folderIdMap[bookmark.parentId] || null) : null
+            };
+          }).filter(bookmark => bookmark.type === 'folder' || bookmark.postId);
           state.bookmarks = normalizeBookmarks([...importedBookmarks, ...state.bookmarks], state.posts);
         }
 
@@ -5720,6 +6394,8 @@
       el.systemPromptInput.value = state.systemPrompt;
       renderProviderControls();
       applyPanelState();
+      applySidebarWidth(safeStorage.get(STORAGE_KEYS.SIDEBAR_WIDTH));
+      initSidebarResize();
       syncBackgroundNotificationControls();
       applySidebarState();
 
@@ -5927,6 +6603,8 @@
       });
 
       el.openBookmarksBtn.addEventListener('click', () => openSidebarView('bookmarks'));
+
+      el.newBookmarkFolderBtn.addEventListener('click', () => createBookmarkFolder(bookmarkNavFolderId));
       el.openConfigBtn.addEventListener('click', () => openSidebarView('config'));
       el.openNotificationsBtn.addEventListener('click', () => openSidebarView('notifications'));
       el.closeNotificationsSidebarBtn.addEventListener('click', closeSidebar);
