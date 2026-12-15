@@ -4262,21 +4262,45 @@
         return lines.join('\n');
       }
 
-      // Agentic search: the model emits bare "SEARCH: <query>" lines when
-      // it wants results; we execute them and loop its reply back with
-      // the results. Strict all-lines rule prevents prose answers that
-      // merely mention SEARCH: from being mistaken for requests.
+      // Agentic search: the model emits "SEARCH: <query>" lines when it
+      // wants results; we execute them and loop its reply back with the
+      // results. Parsing is tolerant (see parseSearchRequests) because
+      // real models add preambles, backticks, and partial prose.
+      function cleanSearchQuery(raw) {
+        return String(raw || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .replace(/^[`"']+|[`"']+$/g, '')
+          .trim();
+      }
+
+      // Tolerant extraction: models often add prose preambles, wrap queries
+      // in backticks, or mix requests with partial answers. Extract every
+      // SEARCH: request anywhere in the reply (cleaned, deduped, capped);
+      // executed searches supersede any partial prose in that reply.
       function parseSearchRequests(text, maxQueries = 3) {
         if (typeof text !== 'string') return [];
-        const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-        if (!lines.length || lines.length > 5) return [];
         const queries = [];
-        for (const line of lines) {
-          const m = line.match(/^SEARCH:\s*(.+)$/i);
-          if (!m) return [];
-          queries.push(m[1].trim());
+        const seen = new Set();
+        const re = /SEARCH:\s*(?:`([^`]+)`|([^\n`]+))/gi;
+        let m;
+        while ((m = re.exec(text)) !== null && queries.length < maxQueries) {
+          const q = cleanSearchQuery(m[1] ?? m[2] ?? '');
+          if (!q || seen.has(q.toLowerCase())) continue;
+          seen.add(q.toLowerCase());
+          queries.push(q);
         }
-        return queries.slice(0, maxQueries);
+        return queries;
+      }
+
+      function stripSearchRequestLines(text) {
+        if (typeof text !== 'string') return text;
+        return text.split('\n').filter(line => {
+          const t = line.trim();
+          if (/^SEARCH:/i.test(t)) return false;
+          if (/^`+$/.test(t)) return false;
+          return true;
+        }).join('\n').trim();
       }
 
       function buildAgenticResultsBlock(searches, sourceLabel, isLastRound, maxQueriesPerRound = 3, round = 1, maxRounds = 3) {
@@ -4367,6 +4391,11 @@
           }
         }
         if (!finalReply) finalReply = await callModel(systemPrompt);
+
+        if (finalReply && typeof finalReply.text === 'string') {
+          const cleaned = stripSearchRequestLines(finalReply.text);
+          finalReply.text = cleaned || 'I hit my search limit, so I could not search further.';
+        }
 
         if (searches.length) {
           const byUrl = new Map();
