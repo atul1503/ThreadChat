@@ -4795,6 +4795,18 @@
               state.bookmarks.some(b => b.id === current.parentId && b.type === 'folder')) {
             nav.appendChild(mkBtn('↑ Parent', 'Go to parent folder', () => setBookmarkNav(current.parentId)));
           }
+          const childFolders = bookmarkChildrenOf(current.id).filter(b => b.type === 'folder');
+          const onlyChild = childFolders.length === 1 ? childFolders[0] : null;
+          const goToChild = document.createElement('button');
+          goToChild.type = 'button';
+          goToChild.className = 'btn btn-sm';
+          goToChild.textContent = '↓ Child';
+          goToChild.title = onlyChild ? 'Go to child folder' : 'Only one child folder at a time';
+          goToChild.disabled = !onlyChild;
+          goToChild.addEventListener('click', () => {
+            if (onlyChild) setBookmarkNav(onlyChild.id);
+          });
+          nav.appendChild(goToChild);
           if (editingBookmarkFolderId === current.id) {
             nav.appendChild(makeBookmarkRenameInput(current));
           } else {
