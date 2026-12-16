@@ -1118,9 +1118,9 @@
 
     .bookmark-menu-item {
       text-align: left;
-      background: transparent;
+      background: var(--accent);
       border: none;
-      color: var(--text);
+      color: #fff;
       font: inherit;
       font-size: 13px;
       padding: 8px 10px;
@@ -1130,7 +1130,7 @@
     }
 
     .bookmark-menu-item:hover {
-      background: rgba(255, 255, 255, 0.06);
+      background: var(--accent-hover);
     }
 
     .bm-post-row {
@@ -1735,6 +1735,8 @@
 
       .bookmark-menu-item {
         padding: 14px 12px;
+        background: var(--accent);
+        color: #fff;
       }
 
       .bookmark-menu {
@@ -1967,7 +1969,7 @@
         <div class="topbar-left">
           <button id="backHomeBtn" class="btn btn-sm" type="button" style="display:none;">← Timeline</button>
           <button id="parentBtn" class="btn btn-primary btn-sm" type="button" style="display:none;">↑ Go to Parent</button>
-          <button id="childBtn" class="btn btn-sm" type="button" style="display:none;">↓ Child</button>
+          <button id="childBtn" class="btn btn-sm btn-primary" type="button" style="display:none;">Go to child</button>
           <div class="topbar-titles">
             <h1 id="viewTitle">Home Timeline</h1>
             <div id="viewSubtitle" class="subtitle">Root posts only</div>
