@@ -4955,6 +4955,99 @@
         document.body.removeChild(ta);
         return ok;
       }
+      
+      // ---- SUMMARIZE BRANCH (Option A): Parent + Descendants ONLY ----
+function getDescendants(parentId) {
+  const out = [];
+  const seen = new Set();
+  const stack = [...(state.posts[parentId]?.childrenIds || [])];
+  while (stack.length) {
+    const id = stack.shift();
+    if (seen.has(id) || !state.posts[id]) continue;
+    seen.add(id);
+    const node = state.posts[id];
+    if (!node.isSummary) out.push(node);
+    stack.push(...(node.childrenIds || []));
+  }
+  return out.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+}
+
+async function fetchSummaryForPost(parentId) {
+  const parent = state.posts[parentId];
+  if (!parent) return;
+  const descendants = getDescendants(parentId);
+  if (!descendants.length) {
+    alert('No replies under this post yet to summarize.');
+    return;
+  }
+  if (!confirm(`Summarize this post + ${descendants.length} descendant post(s)? This will be saved as a new AI reply to it.`)) return;
+
+  const bannerTextAtStart = el.globalErrorText.textContent;
+  const existing = state.replyControllers.get(parentId);
+  if (existing) existing.abort();
+
+  parent.error = null;
+  const controller = new AbortController();
+  state.replyControllers.set(parentId, controller);
+  state.loadingParents.add(parentId);
+  render();
+
+  const prov = activeProvider();
+  const modelId = activeModelId();
+  const startedAt = performance.now();
+  try {
+    const parentMeta = getPostMeta(parent);
+    const parentWho = parentMeta.isAI ? `${parentMeta.name} (AI)` : 'User';
+    const parentBlock = `[0] PARENT (${parentWho}):\n${parent.text || '(no text)'}`;
+
+    const transcript = descendants.map((n, i) => {
+      const meta = getPostMeta(n);
+      const who = meta.isAI ? `${meta.name} (AI)` : 'User';
+      return `[${i + 1}] ${who}:\n${n.text || '(no text)'}`;
+    }).join('\n\n');
+
+    const fakeAncestors = [{
+      author: 'user',
+      text: `Summarize the parent post AND all its descendant messages below. Start from the parent to understand the topic, then cover every branch, note disagreements, decisions, and open questions. Keep it structured.\n\n--- PARENT + DESCENDANTS (oldest first) ---\n${parentBlock}\n\n${transcript}`,
+      attachments: []
+    }];
+
+    const reply = await callActiveProvider(fakeAncestors, modelId, controller.signal);
+    if (controller.signal.aborted || !state.posts[parentId]) return;
+
+    const aiPost = {
+      id: uid(),
+      parentId,
+      author: 'assistant',
+      provider: prov.id,
+      providerLabel: prov.label,
+      model: reply.model || modelId,
+      text: reply.text,
+      rawParts: reply.rawParts || null,
+      grounding: reply.grounding || null,
+      usage: reply.usage || null,
+      latencyMs: Math.round(performance.now() - startedAt),
+      searches: reply.searches || null,
+      createdAt: Date.now(),
+      childrenIds: [],
+      error: null,
+      isSummary: true,
+    };
+    state.posts[aiPost.id] = aiPost;
+    state.posts[parentId].childrenIds.push(aiPost.id);
+    saveTree();
+    if (bannerTextAtStart && bannerTextAtStart === el.globalErrorText.textContent) hideGlobalError();
+  } catch (err) {
+    if (err?.name !== 'AbortError' && state.posts[parentId]) {
+      state.posts[parentId].error = err.message || 'Summary failed';
+      saveTree();
+    }
+  } finally {
+    state.replyControllers.delete(parentId);
+    state.loadingParents.delete(parentId);
+    render();
+  }
+}
 
       // =========================================================================
       // STRICT PARENT-ONLY CONTEXT: Walk UP parentId pointers, ignore siblings
@@ -6072,6 +6165,7 @@
                   <button class="action-btn parent-nav go-parent-btn" type="button">↑ Go to Parent</button>
                 ` : ''}
                 <button class="action-btn reply-btn" type="button">💬 Reply</button>
+${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title="Summarize this post + all descendants as a new AI reply">✨ Summarize branch (${replyCount})</button>` : ''}
                 <button class="action-btn attach-image-btn" type="button" aria-label="Attach image" title="Attach image">📎 Attach</button>
                 ${!meta.isAI ? `
                   <button class="action-btn edit-btn" type="button">✏️ Edit</button>
@@ -6186,6 +6280,11 @@
           row.querySelector('.ctx-btn').addEventListener('click', () => {
             openContextModal(post.id);
           });
+
+          const summarizeBtn = row.querySelector('.summarize-btn');
+            if (summarizeBtn) {
+              summarizeBtn.addEventListener('click', () => fetchSummaryForPost(post.id));
+            }
 
           const detailsBtn = row.querySelector('.details-btn');
           if (detailsBtn) {
