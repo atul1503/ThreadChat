@@ -6353,6 +6353,21 @@
 
         el.backHomeBtn.style.display = 'inline-flex';
         el.parentBtn.style.display = hasParent ? 'inline-flex' : 'none';
+        const childIds = focused.childrenIds.filter(id => state.posts[id]);
+        const onlyChild = childIds.length === 1 ? childIds[0] : null;
+        const goToChild = document.createElement('button');
+        goToChild.type = 'button';
+        goToChild.className = 'btn btn-sm';
+        goToChild.textContent = '↓ Child';
+        goToChild.title = onlyChild ? 'Go to child post' : 'Only one child post at a time';
+        goToChild.disabled = !onlyChild;
+        goToChild.addEventListener('click', () => {
+          if (onlyChild) {
+            state.focusedId = onlyChild.id;
+            render();
+          }
+        });
+        el.backHomeBtn.parentNode.insertBefore(goToChild, el.parentBtn.nextSibling);
         el.rootComposer.style.display = 'none';
         el.viewTitle.textContent = 'Focused Post';
         el.viewSubtitle.textContent = hiddenParents > 0
