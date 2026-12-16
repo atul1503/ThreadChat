@@ -337,6 +337,17 @@
       border-color: var(--accent-hover);
     }
 
+    .btn-success {
+      background: var(--success);
+      border-color: var(--success);
+      color: #fff;
+    }
+
+    .btn-success:hover:not(:disabled) {
+      background: #00a36c;
+      border-color: #00a36c;
+    }
+
     .btn-sm {
       padding: 5px 11px;
       font-size: 12px;
@@ -1118,15 +1129,9 @@
 
     .bookmark-menu-item {
       text-align: left;
-<<<<<<< HEAD
-      background: var(--accent);
+      background: var(--success);
       border: none;
       color: #fff;
-=======
-      background: transparent;
-      border: none;
-      color: var(--text);
->>>>>>> 7265587e053b69ad1f74c5761b1c76e7d4a96ec7
       font: inherit;
       font-size: 13px;
       padding: 8px 10px;
@@ -1136,11 +1141,7 @@
     }
 
     .bookmark-menu-item:hover {
-<<<<<<< HEAD
-      background: var(--accent-hover);
-=======
-      background: rgba(255, 255, 255, 0.06);
->>>>>>> 7265587e053b69ad1f74c5761b1c76e7d4a96ec7
+      background: #00a36c;
     }
 
     .bm-post-row {
@@ -1745,11 +1746,8 @@
 
       .bookmark-menu-item {
         padding: 14px 12px;
-<<<<<<< HEAD
-        background: var(--accent);
+        background: var(--success);
         color: #fff;
-=======
->>>>>>> 7265587e053b69ad1f74c5761b1c76e7d4a96ec7
       }
 
       .bookmark-menu {
@@ -1982,7 +1980,7 @@
         <div class="topbar-left">
           <button id="backHomeBtn" class="btn btn-sm" type="button" style="display:none;">← Timeline</button>
           <button id="parentBtn" class="btn btn-primary btn-sm" type="button" style="display:none;">↑ Go to Parent</button>
-          <button id="childBtn" class="btn btn-sm btn-primary" type="button" style="display:none;">Go to child</button>
+          <button id="childBtn" class="btn btn-sm btn-success" type="button" style="display:none;">Go to child</button>
           <div class="topbar-titles">
             <h1 id="viewTitle">Home Timeline</h1>
             <div id="viewSubtitle" class="subtitle">Root posts only</div>
