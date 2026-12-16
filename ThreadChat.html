@@ -1100,9 +1100,9 @@
 
     .bm-menu-btn {
       margin-left: auto;
-      background: transparent;
+      background: var(--success);
       border: none;
-      color: var(--muted);
+      color: #fff;
       cursor: pointer;
       padding: 6px 8px;
       border-radius: 6px;
@@ -1112,7 +1112,8 @@
     }
 
     .bm-menu-btn:hover {
-      color: var(--text);
+      background: #00a36c;
+      color: #fff;
       background: rgba(255, 255, 255, 0.08);
     }
 
@@ -1790,7 +1791,7 @@
             <span>ThreadChat</span>
           </div>
           <div class="row">
-            <button id="closeSidebarMobileBtn" class="btn btn-sm" type="button">✕ Close</button>
+            <button id="closeSidebarMobileBtn" class="btn btn-sm btn-success" type="button">✕ Close</button>
           </div>
         </div>
 
@@ -1820,9 +1821,9 @@
             <input id="apiKeyInput" type="password" placeholder="Paste API key..." autocomplete="off" />
           </div>
           <div class="row">
-            <button id="toggleKeyBtn" class="btn btn-sm" type="button">Show</button>
+            <button id="toggleKeyBtn" class="btn btn-sm btn-success" type="button">Show</button>
             <button id="saveKeyBtn" class="btn btn-primary btn-sm" type="button">Save</button>
-            <button id="clearKeyBtn" class="btn btn-sm" type="button">Clear</button>
+            <button id="clearKeyBtn" class="btn btn-sm btn-success" type="button">Clear</button>
           </div>
           <div id="storageHint" class="hint">Stored locally in this browser.</div>
           <div>
@@ -1873,9 +1874,9 @@
             <label id="searchApiKeyLabel" for="searchApiKeyInput">Search API Key</label>
             <input id="searchApiKeyInput" type="password" placeholder="Paste search API key..." autocomplete="off" />
             <div class="row" style="margin-top:6px;">
-              <button id="toggleSearchKeyBtn" class="btn btn-sm" type="button">Show</button>
+              <button id="toggleSearchKeyBtn" class="btn btn-sm btn-success" type="button">Show</button>
               <button id="saveSearchKeyBtn" class="btn btn-primary btn-sm" type="button">Save</button>
-              <button id="clearSearchKeyBtn" class="btn btn-sm" type="button">Clear</button>
+              <button id="clearSearchKeyBtn" class="btn btn-sm btn-success" type="button">Clear</button>
             </div>
             <div id="searchKeyHint" class="hint" style="margin-top:3px;"></div>
           </div>
@@ -1917,8 +1918,8 @@
           <div class="panel-title" style="margin-top:8px;"><span>Chat History</span></div>
           <div id="historyStats" class="hint">0 threads · 0 posts</div>
           <div class="row" style="flex-wrap: wrap;">
-            <button id="exportBtn" class="btn btn-sm" type="button">Export JSON</button>
-            <button id="importBtn" class="btn btn-sm" type="button">Import...</button>
+            <button id="exportBtn" class="btn btn-sm btn-success" type="button">Export JSON</button>
+            <button id="importBtn" class="btn btn-sm btn-success" type="button">Import...</button>
             <button id="clearAllBtn" class="btn btn-danger btn-sm" type="button">Clear All</button>
           </div>
           </div>
@@ -1932,7 +1933,7 @@
             <span>Bookmarks</span>
           </div>
           <div class="row">
-            <button id="closeBookmarksSidebarBtn" class="btn btn-sm" type="button">✕ Close</button>
+            <button id="closeBookmarksSidebarBtn" class="btn btn-sm btn-success" type="button">✕ Close</button>
           </div>
         </div>
 
@@ -1945,7 +1946,7 @@
             <div class="hint">Bookmark a post to save it here.</div>
           </div>
           <div class="row" style="justify-content:flex-start;margin-top:8px;">
-            <button id="newBookmarkFolderBtn" class="btn btn-sm" type="button" title="Create a folder in the current folder (folders can nest)">+ Folder</button>
+            <button id="newBookmarkFolderBtn" class="btn btn-sm btn-success" type="button" title="Create a folder in the current folder (folders can nest)">+ Folder</button>
           </div>
         </div>
       </div>
@@ -1957,14 +1958,14 @@
             <span>Notifications</span>
           </div>
           <div class="row">
-            <button id="closeNotificationsSidebarBtn" class="btn btn-sm" type="button">✕ Close</button>
+            <button id="closeNotificationsSidebarBtn" class="btn btn-sm btn-success" type="button">✕ Close</button>
           </div>
         </div>
 
         <div id="notificationsPanel" class="panel">
           <div class="panel-title">
             <span>AI Replies</span>
-            <button id="clearNotificationsBtn" class="btn btn-sm" type="button">Clear all</button>
+            <button id="clearNotificationsBtn" class="btn btn-sm btn-success" type="button">Clear all</button>
           </div>
           <div id="notificationsList" class="notification-list">
             <div class="hint">No reply notifications yet.</div>
@@ -1978,7 +1979,7 @@
     <main class="main">
       <header class="topbar">
         <div class="topbar-left">
-          <button id="backHomeBtn" class="btn btn-sm" type="button" style="display:none;">← Timeline</button>
+          <button id="backHomeBtn" class="btn btn-sm btn-success" type="button" style="display:none;">← Timeline</button>
           <button id="parentBtn" class="btn btn-primary btn-sm" type="button" style="display:none;">↑ Go to Parent</button>
           <button id="childBtn" class="btn btn-sm btn-success" type="button" style="display:none;">Go to child</button>
           <div class="topbar-titles">
@@ -1991,12 +1992,12 @@
             <input id="webSearchChkTop" type="checkbox" />
             <span>🔍 Search</span>
           </label>
-          <button id="openBookmarksBtn" class="btn btn-sm" type="button" aria-label="Open bookmarks" title="Bookmarks">🔖</button>
-          <button id="openNotificationsBtn" class="btn btn-sm" type="button" aria-label="Open notifications" title="Notifications">
+          <button id="openBookmarksBtn" class="btn btn-sm btn-success" type="button" aria-label="Open bookmarks" title="Bookmarks">🔖</button>
+          <button id="openNotificationsBtn" class="btn btn-sm btn-success" type="button" aria-label="Open notifications" title="Notifications">
             🔔 <span id="notificationCount" class="notification-count" hidden>0</span>
           </button>
-          <button id="openConfigBtn" class="btn btn-sm" type="button" aria-label="Open config" title="Config">⚙</button>
-          <button id="openBackupBtn" class="btn btn-sm" type="button">⇅ Backup</button>
+          <button id="openConfigBtn" class="btn btn-sm btn-success" type="button" aria-label="Open config" title="Config">⚙</button>
+          <button id="openBackupBtn" class="btn btn-sm btn-success" type="button">⇅ Backup</button>
         </div>
       </header>
 
@@ -2007,12 +2008,12 @@
 
       <div id="globalError" class="global-error" role="alert">
         <span id="globalErrorText"></span>
-        <button id="globalErrorDismissBtn" class="btn btn-sm" type="button" aria-label="Dismiss error">Dismiss</button>
+        <button id="globalErrorDismissBtn" class="btn btn-sm btn-success" type="button" aria-label="Dismiss error">Dismiss</button>
       </div>
       <div id="completionToast" class="completion-toast" role="status" aria-live="polite" hidden>
         <span id="completionToastMessage" class="completion-toast-message"></span>
         <button id="completionToastOpenBtn" class="btn btn-primary btn-sm" type="button">View reply</button>
-        <button id="completionToastDismissBtn" class="btn btn-sm" type="button" aria-label="Dismiss reply notification">✕</button>
+        <button id="completionToastDismissBtn" class="btn btn-sm btn-success" type="button" aria-label="Dismiss reply notification">✕</button>
       </div>
 
       <!-- Root Composer (Timeline mode) -->
@@ -2041,7 +2042,7 @@
     <div class="modal">
       <div class="modal-header">
         <span>Parent-Only Context Sent to AI</span>
-        <button id="closeModalBtn" class="btn btn-sm" type="button">Close</button>
+        <button id="closeModalBtn" class="btn btn-sm btn-success" type="button">Close</button>
       </div>
       <div id="contextModalBody" class="modal-body"></div>
     </div>
@@ -2052,7 +2053,7 @@
     <div class="modal">
       <div class="modal-header">
         <span>Token Usage Details</span>
-        <button id="closeDetailsBtn" class="btn btn-sm" type="button">Close</button>
+        <button id="closeDetailsBtn" class="btn btn-sm btn-success" type="button">Close</button>
       </div>
       <div id="detailsModalBody" class="modal-body"></div>
     </div>
@@ -2063,7 +2064,7 @@
     <div class="modal">
       <div class="modal-header">
         <span>Full Chat History — Export &amp; Import</span>
-        <button id="closeBackupBtn" class="btn btn-sm" type="button">Close</button>
+        <button id="closeBackupBtn" class="btn btn-sm btn-success" type="button">Close</button>
       </div>
       <div class="modal-body">
         <div id="transferStatus" class="transfer-status"></div>
@@ -2074,8 +2075,8 @@
           <div class="hint">Includes posts, branches, and settings. Keys are never exported.</div>
           <div class="row" style="flex-wrap: wrap;">
             <button id="downloadJsonBtn" class="btn btn-primary btn-sm" type="button">⬇ Download JSON</button>
-            <button id="downloadMdBtn" class="btn btn-sm" type="button">⬇ Download Markdown</button>
-            <button id="copyJsonBtn" class="btn btn-sm" type="button">📋 Copy JSON</button>
+            <button id="downloadMdBtn" class="btn btn-sm btn-success" type="button">⬇ Download Markdown</button>
+            <button id="copyJsonBtn" class="btn btn-sm btn-success" type="button">📋 Copy JSON</button>
           </div>
         </div>
 
@@ -2097,7 +2098,7 @@
             <textarea id="pasteJsonInput" class="settings-input" rows="5" placeholder='{"app":"ThreadChat","rootIds":[...],"posts":{...}}'></textarea>
           </div>
           <div class="row">
-            <button id="importPasteBtn" class="btn btn-sm" type="button">Import Pasted JSON</button>
+            <button id="importPasteBtn" class="btn btn-sm btn-success" type="button">Import Pasted JSON</button>
           </div>
         </div>
       </div>
