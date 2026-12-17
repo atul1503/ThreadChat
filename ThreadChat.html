@@ -5000,10 +5000,14 @@ async function fetchSummaryForPost(parentId) {
     const parentWho = parentMeta.isAI ? `${parentMeta.name} (AI)` : 'User';
     const parentBlock = `[0] PARENT (${parentWho}):\n${parent.text || '(no text)'}`;
 
+    const idToLabel = new Map([[parent.id, '[0]']]);
+    descendants.forEach((n, i) => idToLabel.set(n.id, `[${i + 1}]`));
+
     const transcript = descendants.map((n, i) => {
-      const meta = getPostMeta(n);
-      const who = meta.isAI ? `${meta.name} (AI)` : 'User';
-      return `[${i + 1}] ${who}:\n${n.text || '(no text)'}`;
+    const meta = getPostMeta(n);
+    const who = meta.isAI ? `${meta.name} (AI)` : 'User';
+    const replyTo = idToLabel.get(n.parentId) || '[0]';
+    return `[${i + 1}] ${who} (reply to ${replyTo}):\n${n.text || '(no text)'}`;
     }).join('\n\n');
 
     const fakeAncestors = [{
