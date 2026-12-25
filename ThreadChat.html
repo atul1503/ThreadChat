@@ -5205,6 +5205,7 @@ async function fetchSummaryForPost(parentId) {
       childrenIds: [],
       error: null,
       isSummary: true,
+      summarySources: descendants.map(n => n.id),
     };
     state.posts[aiPost.id] = aiPost;
     state.posts[parentId].childrenIds.push(aiPost.id);
@@ -6250,6 +6251,36 @@ async function fetchSummaryForPost(parentId) {
         el.contextModal.classList.add('open');
       }
 
+      function openSummarySourcesModal(postId) {
+        const post = state.posts[postId];
+        if (!post || !post.isSummary || !post.summarySources?.length) return;
+        el.contextModalBody.innerHTML = '';
+
+        const title = document.createElement('div');
+        title.className = 'hint';
+        title.textContent = `Sources used for this summary (${post.summarySources.length} post(s)). Showing first 5 lines of each:`;
+        el.contextModalBody.appendChild(title);
+
+        post.summarySources.forEach((srcId, idx) => {
+          const src = state.posts[srcId];
+          if (!src) return;
+          const meta = getPostMeta(src);
+          const item = document.createElement('div');
+          item.className = 'ctx-item';
+          const lines = src.text ? src.text.split(/\n/).slice(0, 5) : [];
+          const preview = lines.length ? lines.map(l => escapeHtml(l)).join('<br>') : '(no text)';
+          item.innerHTML = `
+            <div class="ctx-role">
+              #${idx + 1} · ${escapeHtml(meta.isAI ? `${meta.name} (AI)` : 'User')} · ${formatTime(src.createdAt)}
+            </div>
+            <div style="font-size:0.9rem; opacity:0.9;">${preview}</div>
+          `;
+          el.contextModalBody.appendChild(item);
+        });
+
+        el.contextModal.classList.add('open');
+      }
+
       function openBackupModal() {
         closeMobileSidebar();
         el.transferStatus.className = 'transfer-status';
@@ -6348,6 +6379,7 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
                 </button>
                 <button class="action-btn copy-btn" type="button">📋 Copy</button>
                 <button class="action-btn ctx-btn" type="button" title="Inspect hidden parent chain sent to AI">🧠 Context (${ancestorCount})</button>
+                ${post.isSummary && post.summarySources?.length ? `<button class="action-btn summary-sources-btn" type="button" title="Show which posts were used for this summary">📖 Sources (${post.summarySources.length})</button>` : ''}
                 ${meta.isAI && post.parentId ? `<button class="action-btn alt-btn" type="button" title="Generate an alternate sibling reply using active provider">↻ Alt Reply</button>` : ''}
                 <button class="action-btn delete delete-btn" type="button">🗑 Delete</button>
                 ${chainUsageTotals(post.id).counted > 0 ? `<button class="action-btn details-btn" type="button" title="Token usage for this thread up to here">ℹ️ Details</button>` : ''}
@@ -6453,6 +6485,11 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
           row.querySelector('.ctx-btn').addEventListener('click', () => {
             openContextModal(post.id);
           });
+
+          const summarySourcesBtn = row.querySelector('.summary-sources-btn');
+          if (summarySourcesBtn) {
+            summarySourcesBtn.addEventListener('click', () => openSummarySourcesModal(post.id));
+          }
 
           const summarizeBtn = row.querySelector('.summarize-btn');
             if (summarizeBtn) {
