@@ -5124,7 +5124,20 @@ async function fetchSummaryForPost(parentId) {
 
     const fakeAncestors = [{
       author: 'user',
-      text: `Summarize the parent post AND its descendant messages below. Start from the parent to understand the topic, then cover every branch, note disagreements, decisions, and open questions. Keep it structured.\n\n--- PARENT + DESCENDANTS (${traversal.toUpperCase()}, capped at ${filteredDescendants.length}) ---\n${parentBlock}\n\n${transcript}`,
+      text: `Summarize this conversation thread. Identify and report ONLY what actually happened:
+
+1. TOPIC — What was the user trying to accomplish or understand? (one sentence)
+2. RESOLVED — What was explained, answered, or decided? Be specific.
+3. OPEN / NEEDS USER INPUT — What remains unanswered, unclear, or waiting on the user?
+4. SUGGESTED NEXT STEPS — Concrete actions the user or AI could take next.
+
+Rules:
+- If a section has nothing to report (e.g., no decisions were made), omit that section entirely.
+- Do not include empty boilerplate like "Disagreements: None" or "Decisions: None".
+- Synthesize across branches — if multiple branches relate to the same topic, connect them rather than listing each separately.
+- Keep it concise and signal-focused. Do not just restate every message.
+
+--- PARENT + DESCENDANTS (${traversal.toUpperCase()}, capped at ${filteredDescendants.length}) ---\n${parentBlock}\n\n${transcript}`,
       attachments: []
     }];
 
