@@ -1847,38 +1847,26 @@
           </div>
           <div style="margin-top:14px; padding-top:10px; border-top:1px solid var(--border, #ccc);">
             <label style="font-weight:600; display:block; margin-bottom:6px;">Summarizer</label>
-            <div style="display:flex; gap:10px; align-items:center; margin-bottom:6px; flex-wrap:wrap;">
-              <div style="flex:1; min-width:150px;">
-                <label for="summarizeMaxDescendants" style="display:block; font-size:0.9rem;">Max descendants</label>
-                <input id="summarizeMaxDescendants" type="number" min="1" max="500" step="1" style="width:100%;" />
-              </div>
-              <div style="flex:1; min-width:150px;">
-                <label for="summarizeMaxCharsPerDescendant" style="display:block; font-size:0.9rem;">Max chars per message</label>
-                <input id="summarizeMaxCharsPerDescendant" type="number" min="100" max="10000" step="100" style="width:100%;" />
-              </div>
-            </div>
             <div style="margin-bottom:6px;">
-              <label for="summarizeMode" style="display:block; font-size:0.9rem; margin-bottom:4px;">Summarize mode</label>
-              <select id="summarizeMode" style="width:100%;">
-                <option value="all">All descendants (oldest first, capped)</option>
-                <option value="recent">Recent descendants only</option>
-                <option value="latestBranch">Latest branch only</option>
-              </select>
+              <label for="summarizeMaxDescendants" style="display:block; font-size:0.9rem;">Max descendants (cap)</label>
+              <input id="summarizeMaxDescendants" type="number" min="1" max="500" step="1" style="width:100%;" />
             </div>
             <div style="margin-bottom:6px;">
               <label for="summarizeTraversal" style="display:block; font-size:0.9rem; margin-bottom:4px;">Traversal order</label>
               <select id="summarizeTraversal" style="width:100%;">
                 <option value="bfs">Breadth-first (level by level)</option>
                 <option value="dfs">Depth-first (pre-order, parent before children)</option>
-                <option value="postorder">Depth-first (post-order, children before parent)</option>
+                <option value="preorder">Pre-order (root, then children left-to-right)</option>
+                <option value="postorder">Post-order (children first, then root)</option>
+                <option value="inorder">In-order (left subtree, root, right subtree)</option>
               </select>
-              <div class="hint" style="font-size:0.8rem;">Note: "inorder" only applies to binary trees; BFS/DFS/post-order work on this thread tree.</div>
+              <div class="hint" style="font-size:0.8rem;">Note: inorder treats the first child as "left" and the rest as "right" on this n-ary thread tree.</div>
             </div>
             <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
               <input id="summarizeIncludeUser" type="checkbox" checked />
               <label for="summarizeIncludeUser" style="margin:0; font-size:0.9rem;">Include user replies in summary</label>
             </div>
-            <div id="summarizeHint" class="hint" style="font-size:0.85rem;">Caps how much branch context is sent to the model for summarization.</div>
+            <div id="summarizeHint" class="hint" style="font-size:0.85rem;">Sends all descendants in traversal order (capped) with full text to the model.</div>
           </div>
           </div>
         </div>
@@ -3589,8 +3577,6 @@
         systemPrompt: savedPrompt === null ? DEFAULT_SYSTEM_PROMPT : savedPrompt,
         webSearch: safeStorage.get(STORAGE_KEYS.WEB_SEARCH) === '1',
         summarizeMaxDescendants: 40,
-        summarizeMaxCharsPerDescendant: 1000,
-        summarizeMode: 'all',
         summarizeTraversal: 'bfs',
         summarizeIncludeUser: true,
         searchProvider: (() => {
@@ -3620,11 +3606,7 @@
         const savedSumm = JSON.parse(safeStorage.get(STORAGE_KEYS.SUMMARIZE_SETTINGS) || 'null');
         if (savedSumm && typeof savedSumm === 'object') {
           if (typeof savedSumm.summarizeMaxDescendants === 'number') state.summarizeMaxDescendants = savedSumm.summarizeMaxDescendants;
-          if (typeof savedSumm.summarizeMaxCharsPerDescendant === 'number') state.summarizeMaxCharsPerDescendant = savedSumm.summarizeMaxCharsPerDescendant;
-          if (savedSumm.summarizeMode === 'all' || savedSumm.summarizeMode === 'recent' || savedSumm.summarizeMode === 'latestBranch') {
-            state.summarizeMode = savedSumm.summarizeMode;
-          }
-          if (savedSumm.summarizeTraversal === 'bfs' || savedSumm.summarizeTraversal === 'dfs' || savedSumm.summarizeTraversal === 'postorder') {
+          if (savedSumm.summarizeTraversal === 'bfs' || savedSumm.summarizeTraversal === 'dfs' || savedSumm.summarizeTraversal === 'preorder' || savedSumm.summarizeTraversal === 'postorder' || savedSumm.summarizeTraversal === 'inorder') {
             state.summarizeTraversal = savedSumm.summarizeTraversal;
           }
           if (typeof savedSumm.summarizeIncludeUser === 'boolean') {
@@ -3735,8 +3717,6 @@
         backgroundNotificationsHint: document.getElementById('backgroundNotificationsHint'),
         systemPromptInput: document.getElementById('systemPromptInput'),
         summarizeMaxDescendants: document.getElementById('summarizeMaxDescendants'),
-        summarizeMaxCharsPerDescendant: document.getElementById('summarizeMaxCharsPerDescendant'),
-        summarizeMode: document.getElementById('summarizeMode'),
         summarizeTraversal: document.getElementById('summarizeTraversal'),
         summarizeIncludeUser: document.getElementById('summarizeIncludeUser'),
         historyStats: document.getElementById('historyStats'),
@@ -5042,7 +5022,7 @@ function traverseDescendants(parentId, order, limit) {
       result.push(state.posts[id]);
       queue.push(...childrenOf(id));
     }
-  } else if (order === 'dfs') {
+  } else if (order === 'dfs' || order === 'preorder') {
     // Pre-order: visit a node before its children.
     const stack = [...childrenOf(parentId)].reverse();
     while (stack.length && result.length < limit) {
@@ -5062,85 +5042,53 @@ function traverseDescendants(parentId, order, limit) {
       }
     }
     walk(parentId);
+  } else if (order === 'inorder') {
+    // In-order: treat first child as "left", rest as "right".
+    // Left subtree, then root, then right subtrees.
+    function walk(id) {
+      const kids = childrenOf(id);
+      if (!kids.length) {
+        seen.add(id);
+        if (result.length < limit) result.push(state.posts[id]);
+        return;
+      }
+      // First child = left subtree
+      walk(kids[0]);
+      if (result.length >= limit) return;
+      // Root
+      seen.add(id);
+      if (result.length < limit) result.push(state.posts[id]);
+      if (result.length >= limit) return;
+      // Remaining children = right subtrees
+      for (let i = 1; i < kids.length && result.length < limit; i++) {
+        walk(kids[i]);
+      }
+    }
+    // For inorder on the parent, start from its children as a "forest".
+    const kids = childrenOf(parentId);
+    if (kids.length) {
+      for (let i = 0; i < kids.length && result.length < limit; i++) {
+        walk(kids[i]);
+      }
+    }
   }
   return result;
-}
-
-// All descendants (no traversal cap), sorted by creation time — used for 'recent' mode.
-function getAllDescendants(parentId) {
-  const out = [];
-  const seen = new Set();
-  const stack = [...(state.posts[parentId]?.childrenIds || [])];
-  while (stack.length) {
-    const id = stack.shift();
-    if (seen.has(id) || !state.posts[id]) continue;
-    seen.add(id);
-    const node = state.posts[id];
-    if (!node.isSummary) out.push(node);
-    stack.push(...(node.childrenIds || []));
-  }
-  return out.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-}
-
-// Walk only the latest branch: start from the most recent top-level child,
-// then keep descending into its most recent child, up to `limit` posts total.
-function latestBranchOnly(descendants, limit) {
-  if (!descendants.length) return [];
-  const descendantIds = new Set(descendants.map(d => d.id));
-  const childrenOf = new Map();
-  for (const d of descendants) {
-    if (!childrenOf.has(d.parentId)) childrenOf.set(d.parentId, []);
-    childrenOf.get(d.parentId).push(d);
-  }
-  // Top roots = descendants whose parent is NOT another descendant (i.e. direct
-  // children of the summarizer parent, which is not in the set).
-  const topRoots = descendants.filter(d => !descendantIds.has(d.parentId));
-  if (!topRoots.length) return descendants.slice(0, limit);
-  const start = topRoots.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
-
-  const out = [];
-  let curr = start;
-  while (curr && out.length < limit) {
-    out.push(curr);
-    const kids = (childrenOf.get(curr.id) || []).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    curr = kids[0]; // descend into the most recent child only
-  }
-  return out;
-}
-
-function truncateDescendant(text, maxChars) {
-  if (typeof text !== 'string') return '';
-  if (text.length <= maxChars) return text;
-  return text.slice(0, maxChars) + `… (truncated, ${text.length - maxChars} more chars)`;
 }
 
 async function fetchSummaryForPost(parentId) {
   const parent = state.posts[parentId];
   if (!parent) return;
-  let descendants = [];
   const maxDesc = Math.max(1, parseInt(state.summarizeMaxDescendants, 10) || 40);
-  const maxChars = Math.max(100, parseInt(state.summarizeMaxCharsPerDescendant, 10) || 1000);
-  const mode = state.summarizeMode || 'all';
   const traversal = state.summarizeTraversal || 'bfs';
   const includeUser = state.summarizeIncludeUser !== false;
 
-  if (mode === 'recent') {
-    // Most recent N descendants overall, regardless of traversal order.
-    descendants = getAllDescendants(parentId).slice(-maxDesc);
-  } else if (mode === 'latestBranch') {
-    // Follow only the latest (most recent) branch depth-first.
-    descendants = latestBranchOnly(getAllDescendants(parentId), maxDesc);
-  } else {
-    // 'all': traverse in chosen order (BFS / DFS / post-order), capped at maxDesc.
-    descendants = traverseDescendants(parentId, traversal, maxDesc);
-  }
+  // Only descendants of the clicked post — never grandparents or other parents.
+  const descendants = traverseDescendants(parentId, traversal, maxDesc);
 
   // Optionally exclude user replies from the transcript.
-  if (!includeUser) {
-    descendants = descendants.filter(n => n.author !== 'user');
-  }
+  const filteredDescendants = includeUser ? descendants : descendants.filter(n => n.author !== 'user');
 
-  if (!descendants.length) {
+  if (!filteredDescendants.length) {
     alert('No replies under this post yet to summarize.');
     return;
   }
@@ -5166,22 +5114,18 @@ async function fetchSummaryForPost(parentId) {
     const idToLabel = new Map([[parent.id, '[0]']]);
     descendants.forEach((n, i) => idToLabel.set(n.id, `[${i + 1}]`));
 
-    const transcript = descendants.map((n, i) => {
+    const transcript = filteredDescendants.map((n, i) => {
       const meta = getPostMeta(n);
       const who = meta.isAI ? `${meta.name} (AI)` : 'User';
       const replyTo = idToLabel.get(n.parentId) || '[0]';
-      const text = truncateDescendant(n.text, maxChars);
-      return `[${i + 1}] ${who} (reply to ${replyTo}):\n${text || '(no text)'}`;
+      return `[${i + 1}] ${who} (reply to ${replyTo}):\n${n.text || '(no text)'}`;
     }).join('\n\n');
 
-    const modeLabel = mode === 'recent' ? `most recent ${descendants.length}` :
-      mode === 'latestBranch' ? `latest branch (${descendants.length})` : `all ${descendants.length}`;
-
-    if (!confirm(`Summarize this post + ${modeLabel} descendant post(s)? This will be saved as a new AI reply to it.`)) return;
+    if (!confirm(`Summarize this post + ${filteredDescendants.length} descendant post(s)? This will be saved as a new AI reply to it.`)) return;
 
     const fakeAncestors = [{
       author: 'user',
-      text: `Summarize the parent post AND its descendant messages below. Start from the parent to understand the topic, then cover every branch, note disagreements, decisions, and open questions. Keep it structured.\n\n--- PARENT + DESCENDANTS (${modeLabel}) ---\n${parentBlock}\n\n${transcript}`,
+      text: `Summarize the parent post AND its descendant messages below. Start from the parent to understand the topic, then cover every branch, note disagreements, decisions, and open questions. Keep it structured.\n\n--- PARENT + DESCENDANTS (${traversal.toUpperCase()}, capped at ${filteredDescendants.length}) ---\n${parentBlock}\n\n${transcript}`,
       attachments: []
     }];
 
@@ -5205,7 +5149,7 @@ async function fetchSummaryForPost(parentId) {
       childrenIds: [],
       error: null,
       isSummary: true,
-      summarySources: descendants.map(n => n.id),
+      summarySources: filteredDescendants.map(n => n.id),
     };
     state.posts[aiPost.id] = aiPost;
     state.posts[parentId].childrenIds.push(aiPost.id);
@@ -6767,8 +6711,6 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
 
       el.systemPromptInput.value = state.systemPrompt;
       el.summarizeMaxDescendants.value = state.summarizeMaxDescendants;
-      el.summarizeMaxCharsPerDescendant.value = state.summarizeMaxCharsPerDescendant;
-      el.summarizeMode.value = state.summarizeMode;
       el.summarizeTraversal.value = state.summarizeTraversal;
       el.summarizeIncludeUser.checked = state.summarizeIncludeUser;
       renderProviderControls();
@@ -6856,8 +6798,6 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
       function saveSummarizeSettings() {
         safeStorage.set(STORAGE_KEYS.SUMMARIZE_SETTINGS, JSON.stringify({
           summarizeMaxDescendants: state.summarizeMaxDescendants,
-          summarizeMaxCharsPerDescendant: state.summarizeMaxCharsPerDescendant,
-          summarizeMode: state.summarizeMode,
           summarizeTraversal: state.summarizeTraversal,
           summarizeIncludeUser: state.summarizeIncludeUser
         }));
@@ -6866,14 +6806,6 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
       el.summarizeMaxDescendants.addEventListener('input', () => {
         const v = parseInt(el.summarizeMaxDescendants.value, 10) || 0;
         if (v >= 1) { state.summarizeMaxDescendants = v; saveSummarizeSettings(); }
-      });
-      el.summarizeMaxCharsPerDescendant.addEventListener('input', () => {
-        const v = parseInt(el.summarizeMaxCharsPerDescendant.value, 10) || 0;
-        if (v >= 100) { state.summarizeMaxCharsPerDescendant = v; saveSummarizeSettings(); }
-      });
-      el.summarizeMode.addEventListener('change', () => {
-        state.summarizeMode = el.summarizeMode.value;
-        saveSummarizeSettings();
       });
       el.summarizeTraversal.addEventListener('change', () => {
         state.summarizeTraversal = el.summarizeTraversal.value;
