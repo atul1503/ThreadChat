@@ -5150,7 +5150,14 @@ async function fetchSummaryForPost(parentId) {
 
     const fakeAncestors = [{
       author: 'user',
-      text: `Summarize this conversation in plain language. Just summarize what was discussed — no sections, no headings, no boilerplate like "Disagreements: None" or "Decisions: None". Keep it concise.\n\n--- PARENT + DESCENDANTS (${traversal.toUpperCase()}, capped at ${descendants.length}) ---\n${transcript}`,
+      text: `Turn this conversation thread into rough notes. Use bullets, short phrases, and a scannable layout — not a bland paragraph. Capture:
+
+• What was discussed (topics, questions asked)
+• What was explained or resolved (key facts, answers, decisions)
+• What's still open or unclear
+• Suggested next steps if any
+
+Keep it concise and note-like. No headings, no numbered sections, no boilerplate like "Disagreements: None". Just notes.\n\n--- PARENT + DESCENDANTS (${traversal.toUpperCase()}, capped at ${descendants.length}) ---\n${transcript}`,
       attachments: []
     }];
 
