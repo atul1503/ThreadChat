@@ -5127,10 +5127,17 @@ async function fetchSummaryForPost(parentId) {
     const parentBlock = parentInDescendants ? '' : `[0] PARENT (${parentWho}):\n${parent.text || '(no text)'}\n\n`;
 
     const idToLabel = new Map();
+    let labelIndex = 0;
     if (!parentInDescendants) {
       idToLabel.set(parent.id, '[0]');
+      labelIndex = 1;
     }
-    descendants.forEach((n, i) => idToLabel.set(n.id, `[${i + 1}]`));
+    descendants.forEach((n) => {
+      idToLabel.set(n.id, `[${labelIndex}]`);
+      labelIndex++;
+    });
+
+    const allSources = parentInDescendants ? filteredDescendants : [parent, ...filteredDescendants];
 
     const transcript = `${parentBlock}${filteredDescendants.map((n, i) => {
       const meta = getPostMeta(n);
@@ -5139,7 +5146,7 @@ async function fetchSummaryForPost(parentId) {
       return `[${i + 1}] ${who} (reply to ${replyTo}):\n${n.text || '(no text)'}`;
     }).join('\n\n')}`;
 
-    if (!confirm(`Summarize this post + ${filteredDescendants.length} descendant post(s)? This will be saved as a new AI reply to it.`)) return;
+    if (!confirm(`Summarize this post + ${allSources.length} post(s)? This will be saved as a new AI reply to it.`)) return;
 
     const fakeAncestors = [{
       author: 'user',
@@ -5167,7 +5174,7 @@ async function fetchSummaryForPost(parentId) {
       childrenIds: [],
       error: null,
       isSummary: true,
-      summarySources: filteredDescendants.map(n => n.id),
+      summarySources: allSources.map(n => n.id),
     };
     state.posts[aiPost.id] = aiPost;
     state.posts[parentId].childrenIds.push(aiPost.id);
