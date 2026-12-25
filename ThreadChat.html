@@ -1826,6 +1826,7 @@
           </div>
           <div class="row">
             <button id="toggleKeyBtn" class="btn btn-sm btn-primary" type="button">Show</button>
+            <button id="copyKeyBtn" class="btn btn-sm btn-primary" type="button">📋 Copy</button>
             <button id="saveKeyBtn" class="btn btn-primary btn-sm" type="button">Save</button>
             <button id="clearKeyBtn" class="btn btn-sm btn-primary" type="button">Clear</button>
           </div>
@@ -1879,6 +1880,7 @@
             <input id="searchApiKeyInput" type="password" placeholder="Paste search API key..." autocomplete="off" />
             <div class="row" style="margin-top:6px;">
               <button id="toggleSearchKeyBtn" class="btn btn-sm btn-primary" type="button">Show</button>
+              <button id="copySearchKeyBtn" class="btn btn-sm btn-primary" type="button">📋 Copy</button>
               <button id="saveSearchKeyBtn" class="btn btn-primary btn-sm" type="button">Save</button>
               <button id="clearSearchKeyBtn" class="btn btn-sm btn-primary" type="button">Clear</button>
             </div>
@@ -3639,6 +3641,7 @@
         keyStatus: document.getElementById('keyStatus'),
         storageHint: document.getElementById('storageHint'),
         toggleKeyBtn: document.getElementById('toggleKeyBtn'),
+        copyKeyBtn: document.getElementById('copyKeyBtn'),
         saveKeyBtn: document.getElementById('saveKeyBtn'),
         clearKeyBtn: document.getElementById('clearKeyBtn'),
         modelSelect: document.getElementById('modelSelect'),
@@ -3654,6 +3657,7 @@
         searchApiKeyLabel: document.getElementById('searchApiKeyLabel'),
         searchApiKeyInput: document.getElementById('searchApiKeyInput'),
         toggleSearchKeyBtn: document.getElementById('toggleSearchKeyBtn'),
+        copySearchKeyBtn: document.getElementById('copySearchKeyBtn'),
         saveSearchKeyBtn: document.getElementById('saveSearchKeyBtn'),
         clearSearchKeyBtn: document.getElementById('clearSearchKeyBtn'),
         searchKeyHint: document.getElementById('searchKeyHint'),
@@ -6604,6 +6608,12 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
         el.toggleKeyBtn.textContent = isPw ? 'Hide' : 'Show';
       });
 
+      el.copyKeyBtn.addEventListener('click', async () => {
+        const ok = await copyToClipboard(el.apiKeyInput.value);
+        el.copyKeyBtn.textContent = ok ? '✓ Copied' : 'Copy failed';
+        setTimeout(() => { el.copyKeyBtn.textContent = '📋 Copy'; }, 1400);
+      });
+
       el.apiKeyInput.addEventListener('input', syncApiKeyFromInput);
 
       el.saveKeyBtn.addEventListener('click', () => {
@@ -6663,6 +6673,12 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
         const isPw = el.searchApiKeyInput.type === 'password';
         el.searchApiKeyInput.type = isPw ? 'text' : 'password';
         el.toggleSearchKeyBtn.textContent = isPw ? 'Hide' : 'Show';
+      });
+
+      el.copySearchKeyBtn.addEventListener('click', async () => {
+        const ok = await copyToClipboard(el.searchApiKeyInput.value);
+        el.copySearchKeyBtn.textContent = ok ? '✓ Copied' : 'Copy failed';
+        setTimeout(() => { el.copySearchKeyBtn.textContent = '📋 Copy'; }, 1400);
       });
 
       el.saveSearchKeyBtn.addEventListener('click', () => {
