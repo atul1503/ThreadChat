@@ -5021,8 +5021,23 @@ function traverseDescendants(parentId, order, limit) {
       result.push(state.posts[id]);
       queue.push(...childrenOf(id));
     }
-  } else if (order === 'dfs' || order === 'preorder') {
-    // Pre-order: visit a node before its children.
+  } else if (order === 'preorder') {
+    // Pre-order: visit root (parent) first, then children left-to-right.
+    const root = state.posts[parentId];
+    if (root && !root.isSummary) {
+      seen.add(parentId);
+      result.push(root);
+    }
+    const stack = [...childrenOf(parentId)].reverse();
+    while (stack.length && result.length < limit) {
+      const id = stack.pop();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      result.push(state.posts[id]);
+      stack.push(...childrenOf(id).reverse());
+    }
+  } else if (order === 'dfs') {
+    // Depth-first: children only (no root).
     const stack = [...childrenOf(parentId)].reverse();
     while (stack.length && result.length < limit) {
       const id = stack.pop();
@@ -5108,23 +5123,27 @@ async function fetchSummaryForPost(parentId) {
   try {
     const parentMeta = getPostMeta(parent);
     const parentWho = parentMeta.isAI ? `${parentMeta.name} (AI)` : 'User';
-    const parentBlock = `[0] PARENT (${parentWho}):\n${parent.text || '(no text)'}`;
+    const parentInDescendants = descendants.some(n => n.id === parentId);
+    const parentBlock = parentInDescendants ? '' : `[0] PARENT (${parentWho}):\n${parent.text || '(no text)'}\n\n`;
 
-    const idToLabel = new Map([[parent.id, '[0]']]);
+    const idToLabel = new Map();
+    if (!parentInDescendants) {
+      idToLabel.set(parent.id, '[0]');
+    }
     descendants.forEach((n, i) => idToLabel.set(n.id, `[${i + 1}]`));
 
-    const transcript = filteredDescendants.map((n, i) => {
+    const transcript = `${parentBlock}${filteredDescendants.map((n, i) => {
       const meta = getPostMeta(n);
       const who = meta.isAI ? `${meta.name} (AI)` : 'User';
       const replyTo = idToLabel.get(n.parentId) || '[0]';
       return `[${i + 1}] ${who} (reply to ${replyTo}):\n${n.text || '(no text)'}`;
-    }).join('\n\n');
+    }).join('\n\n')}`;
 
     if (!confirm(`Summarize this post + ${filteredDescendants.length} descendant post(s)? This will be saved as a new AI reply to it.`)) return;
 
     const fakeAncestors = [{
       author: 'user',
-      text: `Summarize this conversation in plain language. Just summarize what was discussed — no sections, no headings, no boilerplate like "Disagreements: None" or "Decisions: None". Keep it concise.\n\n--- PARENT + DESCENDANTS (${traversal.toUpperCase()}, capped at ${filteredDescendants.length}) ---\n${parentBlock}\n\n${transcript}`,
+      text: `Summarize this conversation in plain language. Just summarize what was discussed — no sections, no headings, no boilerplate like "Disagreements: None" or "Decisions: None". Keep it concise.\n\n--- PARENT + DESCENDANTS (${traversal.toUpperCase()}, capped at ${descendants.length}) ---\n${transcript}`,
       attachments: []
     }];
 
