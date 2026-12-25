@@ -1865,6 +1865,19 @@
                 <option value="latestBranch">Latest branch only</option>
               </select>
             </div>
+            <div style="margin-bottom:6px;">
+              <label for="summarizeTraversal" style="display:block; font-size:0.9rem; margin-bottom:4px;">Traversal order</label>
+              <select id="summarizeTraversal" style="width:100%;">
+                <option value="bfs">Breadth-first (level by level)</option>
+                <option value="dfs">Depth-first (pre-order, parent before children)</option>
+                <option value="postorder">Depth-first (post-order, children before parent)</option>
+              </select>
+              <div class="hint" style="font-size:0.8rem;">Note: "inorder" only applies to binary trees; BFS/DFS/post-order work on this thread tree.</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
+              <input id="summarizeIncludeUser" type="checkbox" checked />
+              <label for="summarizeIncludeUser" style="margin:0; font-size:0.9rem;">Include user replies in summary</label>
+            </div>
             <div id="summarizeHint" class="hint" style="font-size:0.85rem;">Caps how much branch context is sent to the model for summarization.</div>
           </div>
           </div>
@@ -3578,6 +3591,8 @@
         summarizeMaxDescendants: 40,
         summarizeMaxCharsPerDescendant: 1000,
         summarizeMode: 'all',
+        summarizeTraversal: 'bfs',
+        summarizeIncludeUser: true,
         searchProvider: (() => {
           const saved = safeStorage.get(STORAGE_KEYS.SEARCH_PROVIDER);
           return saved === 'auto' || SEARCH_PROVIDERS[saved] ? saved : 'auto';
@@ -3608,6 +3623,12 @@
           if (typeof savedSumm.summarizeMaxCharsPerDescendant === 'number') state.summarizeMaxCharsPerDescendant = savedSumm.summarizeMaxCharsPerDescendant;
           if (savedSumm.summarizeMode === 'all' || savedSumm.summarizeMode === 'recent' || savedSumm.summarizeMode === 'latestBranch') {
             state.summarizeMode = savedSumm.summarizeMode;
+          }
+          if (savedSumm.summarizeTraversal === 'bfs' || savedSumm.summarizeTraversal === 'dfs' || savedSumm.summarizeTraversal === 'postorder') {
+            state.summarizeTraversal = savedSumm.summarizeTraversal;
+          }
+          if (typeof savedSumm.summarizeIncludeUser === 'boolean') {
+            state.summarizeIncludeUser = savedSumm.summarizeIncludeUser;
           }
         }
       } catch { /* ignore corrupt summarize settings */ }
@@ -3716,6 +3737,8 @@
         summarizeMaxDescendants: document.getElementById('summarizeMaxDescendants'),
         summarizeMaxCharsPerDescendant: document.getElementById('summarizeMaxCharsPerDescendant'),
         summarizeMode: document.getElementById('summarizeMode'),
+        summarizeTraversal: document.getElementById('summarizeTraversal'),
+        summarizeIncludeUser: document.getElementById('summarizeIncludeUser'),
         historyStats: document.getElementById('historyStats'),
         bookmarksPanel: document.getElementById('bookmarksPanel'),
         bookmarkCount: document.getElementById('bookmarkCount'),
@@ -5001,8 +5024,50 @@
         return ok;
       }
       
-      // ---- SUMMARIZE BRANCH (Option A): Parent + Descendants ONLY ----
-function getDescendants(parentId) {
+      // Walk the descendant tree in a chosen order, capped at `limit` posts.
+// Excludes summary posts (previous summarizer replies).
+function traverseDescendants(parentId, order, limit) {
+  const result = [];
+  const seen = new Set();
+  const childrenOf = (id) => (state.posts[id]?.childrenIds || [])
+    .filter(cid => state.posts[cid] && !state.posts[cid].isSummary && !seen.has(cid));
+
+  if (order === 'bfs') {
+    // Level by level, starting from direct children.
+    const queue = [...childrenOf(parentId)];
+    while (queue.length && result.length < limit) {
+      const id = queue.shift();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      result.push(state.posts[id]);
+      queue.push(...childrenOf(id));
+    }
+  } else if (order === 'dfs') {
+    // Pre-order: visit a node before its children.
+    const stack = [...childrenOf(parentId)].reverse();
+    while (stack.length && result.length < limit) {
+      const id = stack.pop();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      result.push(state.posts[id]);
+      stack.push(...childrenOf(id).reverse());
+    }
+  } else if (order === 'postorder') {
+    // Post-order: visit children before the parent.
+    function walk(id) {
+      for (const cid of childrenOf(id)) {
+        seen.add(cid);
+        walk(cid);
+        if (result.length < limit) result.push(state.posts[cid]);
+      }
+    }
+    walk(parentId);
+  }
+  return result;
+}
+
+// All descendants (no traversal cap), sorted by creation time — used for 'recent' mode.
+function getAllDescendants(parentId) {
   const out = [];
   const seen = new Set();
   const stack = [...(state.posts[parentId]?.childrenIds || [])];
@@ -5052,26 +5117,27 @@ function truncateDescendant(text, maxChars) {
 async function fetchSummaryForPost(parentId) {
   const parent = state.posts[parentId];
   if (!parent) return;
-  let descendants = getDescendants(parentId);
-  if (!descendants.length) {
-    alert('No replies under this post yet to summarize.');
-    return;
-  }
-
-  // ---- Apply summarizer settings ----
+  let descendants = [];
   const maxDesc = Math.max(1, parseInt(state.summarizeMaxDescendants, 10) || 40);
   const maxChars = Math.max(100, parseInt(state.summarizeMaxCharsPerDescendant, 10) || 1000);
   const mode = state.summarizeMode || 'all';
+  const traversal = state.summarizeTraversal || 'bfs';
+  const includeUser = state.summarizeIncludeUser !== false;
 
   if (mode === 'recent') {
-    // Keep only the most recent N descendants.
-    descendants = descendants.slice(-maxDesc);
+    // Most recent N descendants overall, regardless of traversal order.
+    descendants = getAllDescendants(parentId).slice(-maxDesc);
   } else if (mode === 'latestBranch') {
     // Follow only the latest (most recent) branch depth-first.
-    descendants = latestBranchOnly(descendants, maxDesc);
+    descendants = latestBranchOnly(getAllDescendants(parentId), maxDesc);
   } else {
-    // 'all': oldest first, capped at maxDesc.
-    descendants = descendants.slice(0, maxDesc);
+    // 'all': traverse in chosen order (BFS / DFS / post-order), capped at maxDesc.
+    descendants = traverseDescendants(parentId, traversal, maxDesc);
+  }
+
+  // Optionally exclude user replies from the transcript.
+  if (!includeUser) {
+    descendants = descendants.filter(n => n.author !== 'user');
   }
 
   if (!descendants.length) {
@@ -6666,6 +6732,8 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
       el.summarizeMaxDescendants.value = state.summarizeMaxDescendants;
       el.summarizeMaxCharsPerDescendant.value = state.summarizeMaxCharsPerDescendant;
       el.summarizeMode.value = state.summarizeMode;
+      el.summarizeTraversal.value = state.summarizeTraversal;
+      el.summarizeIncludeUser.checked = state.summarizeIncludeUser;
       renderProviderControls();
       applyPanelState();
       applySidebarWidth(safeStorage.get(STORAGE_KEYS.SIDEBAR_WIDTH));
@@ -6752,7 +6820,9 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
         safeStorage.set(STORAGE_KEYS.SUMMARIZE_SETTINGS, JSON.stringify({
           summarizeMaxDescendants: state.summarizeMaxDescendants,
           summarizeMaxCharsPerDescendant: state.summarizeMaxCharsPerDescendant,
-          summarizeMode: state.summarizeMode
+          summarizeMode: state.summarizeMode,
+          summarizeTraversal: state.summarizeTraversal,
+          summarizeIncludeUser: state.summarizeIncludeUser
         }));
       }
 
@@ -6766,6 +6836,14 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
       });
       el.summarizeMode.addEventListener('change', () => {
         state.summarizeMode = el.summarizeMode.value;
+        saveSummarizeSettings();
+      });
+      el.summarizeTraversal.addEventListener('change', () => {
+        state.summarizeTraversal = el.summarizeTraversal.value;
+        saveSummarizeSettings();
+      });
+      el.summarizeIncludeUser.addEventListener('change', () => {
+        state.summarizeIncludeUser = el.summarizeIncludeUser.checked;
         saveSummarizeSettings();
       });
 
