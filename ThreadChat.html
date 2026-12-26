@@ -2048,8 +2048,8 @@
       <header class="topbar">
         <div class="topbar-left">
           <button id="backHomeBtn" class="btn btn-sm btn-primary" type="button" style="display:none;">← Timeline</button>
-          <button id="parentBtn" class="btn btn-primary btn-sm" type="button" style="display:none;">↑ Go to Parent</button>
-          <button id="childBtn" class="btn btn-sm btn-success" type="button" style="display:none;">Go to child</button>
+          <button id="parentBtn" class="btn btn-primary btn-sm" type="button">↑ Go to Parent</button>
+          <button id="childBtn" class="btn btn-sm btn-success" type="button">Go to child</button>
           <div class="topbar-titles">
             <h1 id="viewTitle">Home Timeline</h1>
             <div id="viewSubtitle" class="subtitle">Root posts only</div>
@@ -6756,10 +6756,9 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
         const hiddenParents = getAncestors(focused.id).length - 1;
 
         el.backHomeBtn.style.display = 'inline-flex';
-        el.parentBtn.style.display = hasParent ? 'inline-flex' : 'none';
         const childIds = focused.childrenIds.filter(id => state.posts[id]);
         const onlyChild = childIds.length === 1 ? childIds[0] : null;
-        el.childBtn.style.display = onlyChild ? 'inline-flex' : 'none';
+        el.parentBtn.disabled = !hasParent;
         el.childBtn.disabled = !onlyChild;
         el.rootComposer.style.display = 'none';
         el.viewTitle.textContent = 'Focused Post';
@@ -6786,7 +6785,8 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
 
       function renderTimelineView() {
         el.backHomeBtn.style.display = 'none';
-        el.parentBtn.style.display = 'none';
+        el.parentBtn.disabled = true;
+        el.childBtn.disabled = true;
         el.rootComposer.style.display = 'flex';
         el.viewTitle.textContent = 'Home Timeline';
         el.viewSubtitle.textContent = `${state.rootIds.length} ${state.rootIds.length === 1 ? 'thread' : 'threads'} · Root posts only`;
