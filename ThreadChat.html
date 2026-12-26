@@ -6413,12 +6413,10 @@ Keep it concise and note-like. No headings, no numbered sections, no boilerplate
                   <button class="action-btn has-subreplies focus-btn" type="button">
                     ↳ ${replyCount} ${replyCount === 1 ? 'reply' : 'replies'} · Focus
                   </button>
-                ` : (!isFocused ? `
-                  <button class="action-btn focus-btn" type="button">↗ Focus</button>
-                ` : '')}
-                ${isFocused && hasParent ? `
-                  <button class="action-btn parent-nav go-parent-btn" type="button">↑ Go to Parent</button>
-                ` : ''}
+                ` : `
+                  <button class="action-btn focus-btn" type="button" ${isFocused ? 'disabled' : ''}>↗ Focus</button>
+                `}
+                <button class="action-btn parent-nav go-parent-btn" type="button" ${!hasParent ? 'disabled' : ''}>↑ Go to Parent</button>
                 <button class="action-btn bookmark-nav-btn go-prev-bookmark-btn" type="button" title="Go to previous bookmark in this thread" ${!prevBookmark ? 'disabled' : ''}>${prevBookmark ? '↰ Prev Bookmark' : '↰'}</button>
                 <button class="action-btn bookmark-nav-btn go-next-bookmark-btn" type="button" title="Go to next bookmark in this thread" ${!nextBookmark ? 'disabled' : ''}>${nextBookmark ? '↱ Next Bookmark' : '↱'}</button>
                 <button class="action-btn reply-btn" type="button">💬 Reply</button>
