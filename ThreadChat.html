@@ -892,6 +892,35 @@
       padding: 0;
     }
 
+    .code-block-wrap {
+      position: relative;
+    }
+
+    .code-copy-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid var(--border);
+      color: #fff;
+      padding: 4px 8px;
+      font-size: 11px;
+      line-height: 1;
+      border-radius: 4px;
+      cursor: pointer;
+      z-index: 1;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .code-copy-btn:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    .code-copy-btn:active {
+      background: rgba(255, 255, 255, 0.3);
+    }
+
     .post-content a {
       color: var(--accent);
       text-decoration: none;
@@ -6083,7 +6112,7 @@ Keep it concise and note-like. No headings, no numbered sections, no boilerplate
         const blocks = [];
         let text = String(raw).replace(FENCE_RE, (_, lang, code) => {
           const idx = blocks.length;
-          blocks.push(`<pre><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre>`);
+          blocks.push(`<div class="code-block-wrap"><button class="code-copy-btn" type="button" title="Copy code">📋</button><pre><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre></div>`);
           return `\u0000BLOCK_${idx}\u0000`;
         });
 
@@ -7139,6 +7168,18 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
           saveTree();
           render();
         }
+      });
+
+      document.addEventListener('click', async (e) => {
+        const btn = e.target.closest('.code-copy-btn');
+        if (!btn) return;
+        const wrap = btn.closest('.code-block-wrap');
+        const pre = wrap ? wrap.querySelector('pre code') : null;
+        if (!pre) return;
+        const ok = await copyToClipboard(pre.textContent);
+        const original = btn.textContent;
+        btn.textContent = ok ? '✓ Copied' : 'Copy failed';
+        setTimeout(() => { btn.textContent = original; }, 1400);
       });
 
       render();
