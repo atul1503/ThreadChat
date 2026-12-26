@@ -6726,7 +6726,7 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
           curr = state.posts[curr].parentId;
         }
         el.prevBookmarkBtn.disabled = !prevBookmark;
-        el.prevBookmarkBtn.textContent = prevBookmark ? '↰ Prev Bookmark' : '↰';
+        el.prevBookmarkBtn.textContent = '↰ Prev Bookmark';
 
         let nextBookmark = null;
         const bfsQueue = [...(focused.childrenIds || [])];
@@ -6740,7 +6740,7 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
           bfsQueue.push(...(state.posts[id].childrenIds || []));
         }
         el.nextBookmarkBtn.disabled = !nextBookmark;
-        el.nextBookmarkBtn.textContent = nextBookmark ? '↱ Next Bookmark' : '↱';
+        el.nextBookmarkBtn.textContent = '↱ Next Bookmark';
         el.rootComposer.style.display = 'none';
         el.viewTitle.textContent = 'Focused Post';
         el.viewSubtitle.textContent = hiddenParents > 0
@@ -6770,8 +6770,8 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
         el.childBtn.disabled = true;
         el.prevBookmarkBtn.disabled = true;
         el.nextBookmarkBtn.disabled = true;
-        el.prevBookmarkBtn.textContent = '↰';
-        el.nextBookmarkBtn.textContent = '↱';
+        el.prevBookmarkBtn.textContent = '↰ Prev Bookmark';
+        el.nextBookmarkBtn.textContent = '↱ Next Bookmark';
         el.rootComposer.style.display = 'flex';
         el.viewTitle.textContent = 'Home Timeline';
         el.viewSubtitle.textContent = `${state.rootIds.length} ${state.rootIds.length === 1 ? 'thread' : 'threads'} · Root posts only`;
