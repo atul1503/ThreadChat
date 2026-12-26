@@ -1049,6 +1049,17 @@
       color: var(--accent);
     }
 
+    .action-btn.bookmark-nav-btn {
+      color: var(--bookmark);
+      background: var(--bookmark-bg);
+      font-weight: 600;
+    }
+
+    .action-btn.bookmark-nav-btn:hover {
+      background: rgba(240, 98, 146, 0.25);
+      color: var(--bookmark);
+    }
+
     .action-btn.delete:hover {
       background: rgba(244, 33, 46, 0.12);
       color: var(--danger);
@@ -2037,8 +2048,10 @@
       <header class="topbar">
         <div class="topbar-left">
           <button id="backHomeBtn" class="btn btn-sm btn-primary" type="button" style="display:none;">← Timeline</button>
-          <button id="parentBtn" class="btn btn-primary btn-sm" type="button" style="display:none;">↑ Go to Parent</button>
-          <button id="childBtn" class="btn btn-sm btn-success" type="button" style="display:none;">Go to child</button>
+          <button id="parentBtn" class="btn btn-primary btn-sm" type="button">↑ Go to Parent</button>
+          <button id="childBtn" class="btn btn-sm btn-success" type="button">Go to child</button>
+          <button id="prevBookmarkBtn" class="btn btn-sm btn-primary" type="button">↰ Prev Bookmark</button>
+          <button id="nextBookmarkBtn" class="btn btn-sm btn-primary" type="button">↱ Next Bookmark</button>
           <div class="topbar-titles">
             <h1 id="viewTitle">Home Timeline</h1>
             <div id="viewSubtitle" class="subtitle">Root posts only</div>
@@ -3758,6 +3771,8 @@
         backHomeBtn: document.getElementById('backHomeBtn'),
         parentBtn: document.getElementById('parentBtn'),
         childBtn: document.getElementById('childBtn'),
+        prevBookmarkBtn: document.getElementById('prevBookmarkBtn'),
+        nextBookmarkBtn: document.getElementById('nextBookmarkBtn'),
         openBackupBtn: document.getElementById('openBackupBtn'),
         viewTitle: document.getElementById('viewTitle'),
         viewSubtitle: document.getElementById('viewSubtitle'),
@@ -6381,12 +6396,9 @@ Keep it concise and note-like. No headings, no numbered sections, no boilerplate
                   <button class="action-btn has-subreplies focus-btn" type="button">
                     ↳ ${replyCount} ${replyCount === 1 ? 'reply' : 'replies'} · Focus
                   </button>
-                ` : (!isFocused ? `
-                  <button class="action-btn focus-btn" type="button">↗ Focus</button>
-                ` : '')}
-                ${isFocused && hasParent ? `
-                  <button class="action-btn parent-nav go-parent-btn" type="button">↑ Go to Parent</button>
-                ` : ''}
+                ` : `
+                  <button class="action-btn focus-btn" type="button" ${isFocused ? 'disabled' : ''}>↗ Focus</button>
+                `}
                 <button class="action-btn reply-btn" type="button">💬 Reply</button>
 ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title="Summarize this post + all descendants as a new AI reply">✨ Summarize branch (${replyCount})</button>` : ''}
                 <button class="action-btn attach-image-btn" type="button" aria-label="Attach image" title="Attach image">📎 Attach</button>
@@ -6434,16 +6446,6 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
             }
           });
         } else {
-          const goParentBtn = row.querySelector('.go-parent-btn');
-          if (goParentBtn) {
-            goParentBtn.addEventListener('click', () => {
-              state.focusedId = post.parentId;
-              state.replyingToId = null;
-              state.editingId = null;
-              render();
-            });
-          }
-
           const focusBtn = row.querySelector('.focus-btn');
           if (focusBtn) {
             focusBtn.addEventListener('click', () => {
@@ -6700,11 +6702,34 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
         const hiddenParents = getAncestors(focused.id).length - 1;
 
         el.backHomeBtn.style.display = 'inline-flex';
-        el.parentBtn.style.display = hasParent ? 'inline-flex' : 'none';
         const childIds = focused.childrenIds.filter(id => state.posts[id]);
         const onlyChild = childIds.length === 1 ? childIds[0] : null;
-        el.childBtn.style.display = onlyChild ? 'inline-flex' : 'none';
+        el.parentBtn.disabled = !hasParent;
         el.childBtn.disabled = !onlyChild;
+
+        // Top-level bookmark navigation: prev/next bookmark in thread tree
+        let prevBookmark = null;
+        let curr = focused.parentId;
+        while (curr && state.posts[curr]) {
+          if (isBookmarked(curr)) { prevBookmark = state.posts[curr]; break; }
+          curr = state.posts[curr].parentId;
+        }
+        el.prevBookmarkBtn.disabled = !prevBookmark;
+        el.prevBookmarkBtn.textContent = '↰ Prev Bookmark';
+
+        let nextBookmark = null;
+        const bfsQueue = [...(focused.childrenIds || [])];
+        const bfsSeen = new Set([focused.id]);
+        while (bfsQueue.length && !nextBookmark) {
+          const id = bfsQueue.shift();
+          if (bfsSeen.has(id)) continue;
+          bfsSeen.add(id);
+          if (!state.posts[id]) continue;
+          if (isBookmarked(id)) { nextBookmark = state.posts[id]; break; }
+          bfsQueue.push(...(state.posts[id].childrenIds || []));
+        }
+        el.nextBookmarkBtn.disabled = !nextBookmark;
+        el.nextBookmarkBtn.textContent = '↱ Next Bookmark';
         el.rootComposer.style.display = 'none';
         el.viewTitle.textContent = 'Focused Post';
         el.viewSubtitle.textContent = hiddenParents > 0
@@ -6730,7 +6755,12 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
 
       function renderTimelineView() {
         el.backHomeBtn.style.display = 'none';
-        el.parentBtn.style.display = 'none';
+        el.parentBtn.disabled = true;
+        el.childBtn.disabled = true;
+        el.prevBookmarkBtn.disabled = true;
+        el.nextBookmarkBtn.disabled = true;
+        el.prevBookmarkBtn.textContent = '↰ Prev Bookmark';
+        el.nextBookmarkBtn.textContent = '↱ Next Bookmark';
         el.rootComposer.style.display = 'flex';
         el.viewTitle.textContent = 'Home Timeline';
         el.viewSubtitle.textContent = `${state.rootIds.length} ${state.rootIds.length === 1 ? 'thread' : 'threads'} · Root posts only`;
@@ -7039,6 +7069,43 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
           state.replyingToId = null;
           state.editingId = null;
           render();
+        }
+      });
+
+      el.prevBookmarkBtn.addEventListener('click', () => {
+        const focused = state.posts[state.focusedId];
+        if (!focused) return;
+        let curr = focused.parentId;
+        while (curr && state.posts[curr]) {
+          if (isBookmarked(curr)) {
+            state.focusedId = curr;
+            state.replyingToId = null;
+            state.editingId = null;
+            render();
+            break;
+          }
+          curr = state.posts[curr].parentId;
+        }
+      });
+
+      el.nextBookmarkBtn.addEventListener('click', () => {
+        const focused = state.posts[state.focusedId];
+        if (!focused) return;
+        const bfsQueue = [...(focused.childrenIds || [])];
+        const bfsSeen = new Set([focused.id]);
+        while (bfsQueue.length) {
+          const id = bfsQueue.shift();
+          if (bfsSeen.has(id)) continue;
+          bfsSeen.add(id);
+          if (!state.posts[id]) continue;
+          if (isBookmarked(id)) {
+            state.focusedId = id;
+            state.replyingToId = null;
+            state.editingId = null;
+            render();
+            break;
+          }
+          bfsQueue.push(...(state.posts[id].childrenIds || []));
         }
       });
 
