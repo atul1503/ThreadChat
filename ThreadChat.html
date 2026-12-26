@@ -6399,7 +6399,6 @@ Keep it concise and note-like. No headings, no numbered sections, no boilerplate
                 ` : `
                   <button class="action-btn focus-btn" type="button" ${isFocused ? 'disabled' : ''}>↗ Focus</button>
                 `}
-                <button class="action-btn parent-nav go-parent-btn" type="button" ${!hasParent ? 'disabled' : ''}>↑ Go to Parent</button>
                 <button class="action-btn reply-btn" type="button">💬 Reply</button>
 ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title="Summarize this post + all descendants as a new AI reply">✨ Summarize branch (${replyCount})</button>` : ''}
                 <button class="action-btn attach-image-btn" type="button" aria-label="Attach image" title="Attach image">📎 Attach</button>
@@ -6447,16 +6446,6 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
             }
           });
         } else {
-          const goParentBtn = row.querySelector('.go-parent-btn');
-          if (goParentBtn) {
-            goParentBtn.addEventListener('click', () => {
-              state.focusedId = post.parentId;
-              state.replyingToId = null;
-              state.editingId = null;
-              render();
-            });
-          }
-
           const focusBtn = row.querySelector('.focus-btn');
           if (focusBtn) {
             focusBtn.addEventListener('click', () => {
