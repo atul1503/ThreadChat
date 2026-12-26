@@ -1874,6 +1874,28 @@
             <textarea id="systemPromptInput" class="settings-input" rows="3"
               placeholder="Optional persona...">Reply concisely and clearly, like a thoughtful conversation on Twitter/X unless asked for deep detail.</textarea>
           </div>
+          <div style="margin-top:14px; padding-top:10px; border-top:1px solid var(--border, #ccc);">
+            <label style="font-weight:600; display:block; margin-bottom:6px;">Summarizer</label>
+            <div style="margin-bottom:6px;">
+              <label for="summarizeMaxDescendants" style="display:block; font-size:0.9rem;">Max descendants (cap)</label>
+              <input id="summarizeMaxDescendants" type="number" min="1" max="500" step="1" style="width:100%;" />
+            </div>
+            <div style="margin-bottom:6px;">
+              <label for="summarizeTraversal" style="display:block; font-size:0.9rem; margin-bottom:4px;">Traversal order</label>
+              <select id="summarizeTraversal" style="width:100%;">
+                <option value="bfs">Breadth-first (level by level)</option>
+                <option value="preorder">Pre-order (root, then children left-to-right)</option>
+                <option value="postorder">Post-order (children first, then root)</option>
+                <option value="inorder">In-order (left subtree, root, right subtree)</option>
+              </select>
+              <div class="hint" style="font-size:0.8rem;">Note: inorder treats the first child as "left" and the rest as "right" on this n-ary thread tree.</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
+              <input id="summarizeIncludeUser" type="checkbox" checked />
+              <label for="summarizeIncludeUser" style="margin:0; font-size:0.9rem;">Include user replies in summary</label>
+            </div>
+            <div id="summarizeHint" class="hint" style="font-size:0.85rem;">Sends all descendants in traversal order (capped) with full text to the model.</div>
+          </div>
           </div>
         </div>
 
@@ -2309,7 +2331,8 @@
         SEARCH_OPTIONS: 'threadchat_search_options_v1',
         PANELS_EXPANDED: 'threadchat_panels_expanded_v1',
         SIDEBAR_WIDTH: 'threadchat_sidebar_width_v1',
-        BOOKMARK_NAV_FOLDER: 'threadchat_bookmark_nav_folder_v1'
+        BOOKMARK_NAV_FOLDER: 'threadchat_bookmark_nav_folder_v1',
+        SUMMARIZE_SETTINGS: 'threadchat_summarize_settings_v1'
       };
       const ALL_STORAGE_KEYS = Object.values(STORAGE_KEYS);
 
@@ -3581,6 +3604,9 @@
         modelCatalogVersions: Object.fromEntries(Object.keys(PROVIDERS).map(id => [id, 0])),
         systemPrompt: savedPrompt === null ? DEFAULT_SYSTEM_PROMPT : savedPrompt,
         webSearch: safeStorage.get(STORAGE_KEYS.WEB_SEARCH) === '1',
+        summarizeMaxDescendants: 40,
+        summarizeTraversal: 'bfs',
+        summarizeIncludeUser: true,
         searchProvider: (() => {
           const saved = safeStorage.get(STORAGE_KEYS.SEARCH_PROVIDER);
           return saved === 'auto' || SEARCH_PROVIDERS[saved] ? saved : 'auto';
@@ -3602,6 +3628,20 @@
         loadingParents: new Set(),
         replyControllers: new Map()
       };
+
+      // Load persisted summarizer settings.
+      try {
+        const savedSumm = JSON.parse(safeStorage.get(STORAGE_KEYS.SUMMARIZE_SETTINGS) || 'null');
+        if (savedSumm && typeof savedSumm === 'object') {
+          if (typeof savedSumm.summarizeMaxDescendants === 'number') state.summarizeMaxDescendants = savedSumm.summarizeMaxDescendants;
+          if (savedSumm.summarizeTraversal === 'bfs' || savedSumm.summarizeTraversal === 'dfs' || savedSumm.summarizeTraversal === 'preorder' || savedSumm.summarizeTraversal === 'postorder' || savedSumm.summarizeTraversal === 'inorder') {
+            state.summarizeTraversal = savedSumm.summarizeTraversal;
+          }
+          if (typeof savedSumm.summarizeIncludeUser === 'boolean') {
+            state.summarizeIncludeUser = savedSumm.summarizeIncludeUser;
+          }
+        }
+      } catch { /* ignore corrupt summarize settings */ }
 
       safeStorage.set(STORAGE_KEYS.ACTIVE_PROVIDER, state.provider);
       safeStorage.set(STORAGE_KEYS.PROVIDER_CONFIGS, JSON.stringify(state.providerConfigs));
@@ -3704,6 +3744,9 @@
         backgroundNotificationsChk: document.getElementById('backgroundNotificationsChk'),
         backgroundNotificationsHint: document.getElementById('backgroundNotificationsHint'),
         systemPromptInput: document.getElementById('systemPromptInput'),
+        summarizeMaxDescendants: document.getElementById('summarizeMaxDescendants'),
+        summarizeTraversal: document.getElementById('summarizeTraversal'),
+        summarizeIncludeUser: document.getElementById('summarizeIncludeUser'),
         historyStats: document.getElementById('historyStats'),
         bookmarksPanel: document.getElementById('bookmarksPanel'),
         bookmarkCount: document.getElementById('bookmarkCount'),
@@ -4989,31 +5032,109 @@
         return ok;
       }
       
-      // ---- SUMMARIZE BRANCH (Option A): Parent + Descendants ONLY ----
-function getDescendants(parentId) {
-  const out = [];
+      // Walk the descendant tree in a chosen order, capped at `limit` posts.
+// Excludes summary posts (previous summarizer replies).
+function traverseDescendants(parentId, order, limit) {
+  const result = [];
   const seen = new Set();
-  const stack = [...(state.posts[parentId]?.childrenIds || [])];
-  while (stack.length) {
-    const id = stack.shift();
-    if (seen.has(id) || !state.posts[id]) continue;
-    seen.add(id);
-    const node = state.posts[id];
-    if (!node.isSummary) out.push(node);
-    stack.push(...(node.childrenIds || []));
+  const childrenOf = (id) => (state.posts[id]?.childrenIds || [])
+    .filter(cid => state.posts[cid] && !state.posts[cid].isSummary && !seen.has(cid));
+
+  if (order === 'bfs') {
+    // Level by level, starting from direct children.
+    const queue = [...childrenOf(parentId)];
+    while (queue.length && result.length < limit) {
+      const id = queue.shift();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      result.push(state.posts[id]);
+      queue.push(...childrenOf(id));
+    }
+  } else if (order === 'preorder') {
+    // Pre-order: visit root (parent) first, then children left-to-right.
+    const root = state.posts[parentId];
+    if (root && !root.isSummary) {
+      seen.add(parentId);
+      result.push(root);
+    }
+    const stack = [...childrenOf(parentId)].reverse();
+    while (stack.length && result.length < limit) {
+      const id = stack.pop();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      result.push(state.posts[id]);
+      stack.push(...childrenOf(id).reverse());
+    }
+  } else if (order === 'dfs') {
+    // Depth-first: children only (no root).
+    const stack = [...childrenOf(parentId)].reverse();
+    while (stack.length && result.length < limit) {
+      const id = stack.pop();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      result.push(state.posts[id]);
+      stack.push(...childrenOf(id).reverse());
+    }
+  } else if (order === 'postorder') {
+    // Post-order: visit children before the parent.
+    function walk(id) {
+      for (const cid of childrenOf(id)) {
+        seen.add(cid);
+        walk(cid);
+        if (result.length < limit) result.push(state.posts[cid]);
+      }
+    }
+    walk(parentId);
+  } else if (order === 'inorder') {
+    // In-order: treat first child as "left", rest as "right".
+    // Left subtree, then root, then right subtrees.
+    function walk(id) {
+      const kids = childrenOf(id);
+      if (!kids.length) {
+        seen.add(id);
+        if (result.length < limit) result.push(state.posts[id]);
+        return;
+      }
+      // First child = left subtree
+      walk(kids[0]);
+      if (result.length >= limit) return;
+      // Root
+      seen.add(id);
+      if (result.length < limit) result.push(state.posts[id]);
+      if (result.length >= limit) return;
+      // Remaining children = right subtrees
+      for (let i = 1; i < kids.length && result.length < limit; i++) {
+        walk(kids[i]);
+      }
+    }
+    // For inorder on the parent, start from its children as a "forest".
+    const kids = childrenOf(parentId);
+    if (kids.length) {
+      for (let i = 0; i < kids.length && result.length < limit; i++) {
+        walk(kids[i]);
+      }
+    }
   }
-  return out.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  return result;
 }
 
 async function fetchSummaryForPost(parentId) {
   const parent = state.posts[parentId];
   if (!parent) return;
-  const descendants = getDescendants(parentId);
-  if (!descendants.length) {
+  const maxDesc = Math.max(1, parseInt(state.summarizeMaxDescendants, 10) || 40);
+  const traversal = state.summarizeTraversal || 'bfs';
+  const includeUser = state.summarizeIncludeUser !== false;
+
+  // Only descendants of the clicked post — never grandparents or other parents.
+  const descendants = traverseDescendants(parentId, traversal, maxDesc);
+
+  // Optionally exclude user replies from the transcript.
+  const filteredDescendants = includeUser ? descendants : descendants.filter(n => n.author !== 'user');
+
+  if (!filteredDescendants.length) {
     alert('No replies under this post yet to summarize.');
     return;
   }
-  if (!confirm(`Summarize this post + ${descendants.length} descendant post(s)? This will be saved as a new AI reply to it.`)) return;
 
   const bannerTextAtStart = el.globalErrorText.textContent;
   const existing = state.replyControllers.get(parentId);
@@ -5031,21 +5152,40 @@ async function fetchSummaryForPost(parentId) {
   try {
     const parentMeta = getPostMeta(parent);
     const parentWho = parentMeta.isAI ? `${parentMeta.name} (AI)` : 'User';
-    const parentBlock = `[0] PARENT (${parentWho}):\n${parent.text || '(no text)'}`;
+    const parentInDescendants = descendants.some(n => n.id === parentId);
+    const parentBlock = parentInDescendants ? '' : `[0] PARENT (${parentWho}):\n${parent.text || '(no text)'}\n\n`;
 
-    const idToLabel = new Map([[parent.id, '[0]']]);
-    descendants.forEach((n, i) => idToLabel.set(n.id, `[${i + 1}]`));
+    const idToLabel = new Map();
+    let labelIndex = 0;
+    if (!parentInDescendants) {
+      idToLabel.set(parent.id, '[0]');
+      labelIndex = 1;
+    }
+    descendants.forEach((n) => {
+      idToLabel.set(n.id, `[${labelIndex}]`);
+      labelIndex++;
+    });
 
-    const transcript = descendants.map((n, i) => {
-    const meta = getPostMeta(n);
-    const who = meta.isAI ? `${meta.name} (AI)` : 'User';
-    const replyTo = idToLabel.get(n.parentId) || '[0]';
-    return `[${i + 1}] ${who} (reply to ${replyTo}):\n${n.text || '(no text)'}`;
-    }).join('\n\n');
+    const allSources = parentInDescendants ? filteredDescendants : [parent, ...filteredDescendants];
+
+    const transcript = `${parentBlock}${filteredDescendants.map((n, i) => {
+      const meta = getPostMeta(n);
+      const who = meta.isAI ? `${meta.name} (AI)` : 'User';
+      const replyTo = idToLabel.get(n.parentId) || '[0]';
+      return `[${i + 1}] ${who} (reply to ${replyTo}):\n${n.text || '(no text)'}`;
+    }).join('\n\n')}`;
+
+    if (!confirm(`Summarize this post + ${allSources.length} post(s)? This will be saved as a new AI reply to it.`)) return;
 
     const fakeAncestors = [{
       author: 'user',
-      text: `Summarize the parent post AND all its descendant messages below. Start from the parent to understand the topic, then cover every branch, note disagreements, decisions, and open questions. Keep it structured.\n\n--- PARENT + DESCENDANTS (oldest first) ---\n${parentBlock}\n\n${transcript}`,
+      text: `Turn this conversation thread into rough notes. Use bullets, short phrases, and a scannable layout — not a bland paragraph. Capture:
+
+• What was discussed (topics, questions asked)
+• What was explained or resolved (key facts, answers, decisions)
+• What's still open or unclear
+
+Keep it concise and note-like. No headings, no numbered sections, no boilerplate like "Disagreements: None". Just notes.\n\n--- PARENT + DESCENDANTS (${traversal.toUpperCase()}, capped at ${descendants.length}) ---\n${transcript}`,
       attachments: []
     }];
 
@@ -5069,6 +5209,7 @@ async function fetchSummaryForPost(parentId) {
       childrenIds: [],
       error: null,
       isSummary: true,
+      summarySources: allSources.map(n => n.id),
     };
     state.posts[aiPost.id] = aiPost;
     state.posts[parentId].childrenIds.push(aiPost.id);
@@ -5447,51 +5588,66 @@ async function fetchSummaryForPost(parentId) {
 
         const prov = activeProvider();
         const modelId = activeModelId();
-        const startedAt = performance.now();
+        const RETRY_DELAY_MS = 2000;
         let completion = null;
+
         try {
-          const ancestors = getAncestors(postId);
-          const reply = await callActiveProvider(ancestors, modelId, controller.signal);
+          for (;;) {
+            if (controller.signal.aborted) break;
 
-          if (controller.signal.aborted || !state.posts[postId]) return;
+            const startedAt = performance.now();
+            try {
+              const ancestors = getAncestors(postId);
+              const reply = await callActiveProvider(ancestors, modelId, controller.signal);
 
-          const aiPost = {
-            id: uid(),
-            parentId: postId,
-            author: 'assistant',
-            provider: prov.id,
-            providerLabel: prov.label,
-            model: reply.model || modelId,
-            text: reply.text,
-            rawParts: reply.rawParts || null,
-            grounding: reply.grounding || null,
-            usage: reply.usage || null,
-            latencyMs: Math.round(performance.now() - startedAt),
-            searches: reply.searches || null,
-            createdAt: Date.now(),
-            childrenIds: [],
-            error: null
-          };
+              if (controller.signal.aborted || !state.posts[postId]) return;
 
-          state.posts[aiPost.id] = aiPost;
-          if (state.posts[postId]) {
-            state.posts[postId].childrenIds.push(aiPost.id);
-          }
-          saveTree();
-          // A successful reply clears stale transient errors from before
-          // this attempt (but never hides the persistent storage warning,
-          // and never errors raised during this very reply).
-          if (bannerTextAtStart &&
-              bannerTextAtStart === el.globalErrorText.textContent &&
-              !bannerTextAtStart.includes('NOT being saved')) hideGlobalError();
-          completion = { postId: aiPost.id, modelId: aiPost.model };
-        } catch (err) {
-          if (controller.signal.aborted || err?.name === 'AbortError') {
-            completion = null;
-          } else if (state.posts[postId]) {
-            state.posts[postId].error = err.message || 'Request failed';
-            saveTree();
-            completion = { postId, modelId, failed: true };
+              const aiPost = {
+                id: uid(),
+                parentId: postId,
+                author: 'assistant',
+                provider: prov.id,
+                providerLabel: prov.label,
+                model: reply.model || modelId,
+                text: reply.text,
+                rawParts: reply.rawParts || null,
+                grounding: reply.grounding || null,
+                usage: reply.usage || null,
+                latencyMs: Math.round(performance.now() - startedAt),
+                searches: reply.searches || null,
+                createdAt: Date.now(),
+                childrenIds: [],
+                error: null
+              };
+
+              state.posts[aiPost.id] = aiPost;
+              if (state.posts[postId]) {
+                state.posts[postId].childrenIds.push(aiPost.id);
+              }
+              saveTree();
+              // A successful reply clears stale transient errors from before
+              // this attempt (but never hides the persistent storage warning,
+              // and never errors raised during this very reply).
+              if (bannerTextAtStart &&
+                  bannerTextAtStart === el.globalErrorText.textContent &&
+                  !bannerTextAtStart.includes('NOT being saved')) hideGlobalError();
+              completion = { postId: aiPost.id, modelId: aiPost.model };
+              break; // success — exit retry loop
+            } catch (err) {
+              if (controller.signal.aborted || err?.name === 'AbortError') {
+                completion = null;
+                break; // user cancelled — exit retry loop
+              }
+              if (!state.posts[postId]) break;
+              // Auto-retry on provider failure: show the error, wait, then try again.
+              state.posts[postId].error = `${err.message || 'Request failed'}. Retrying in ${RETRY_DELAY_MS / 1000}s…`;
+              saveTree();
+              render();
+              await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
+              if (controller.signal.aborted) break;
+              state.posts[postId].error = null;
+              render();
+            }
           }
         } finally {
           if (state.replyControllers.get(postId) === controller) {
@@ -6114,6 +6270,36 @@ async function fetchSummaryForPost(parentId) {
         el.contextModal.classList.add('open');
       }
 
+      function openSummarySourcesModal(postId) {
+        const post = state.posts[postId];
+        if (!post || !post.isSummary || !post.summarySources?.length) return;
+        el.contextModalBody.innerHTML = '';
+
+        const title = document.createElement('div');
+        title.className = 'hint';
+        title.textContent = `Sources used for this summary (${post.summarySources.length} post(s)). Showing first 5 lines of each:`;
+        el.contextModalBody.appendChild(title);
+
+        post.summarySources.forEach((srcId, idx) => {
+          const src = state.posts[srcId];
+          if (!src) return;
+          const meta = getPostMeta(src);
+          const item = document.createElement('div');
+          item.className = 'ctx-item';
+          const lines = src.text ? src.text.split(/\n/).slice(0, 5) : [];
+          const preview = lines.length ? lines.map(l => escapeHtml(l)).join('<br>') : '(no text)';
+          item.innerHTML = `
+            <div class="ctx-role">
+              #${idx + 1} · ${escapeHtml(meta.isAI ? `${meta.name} (AI)` : 'User')} · ${formatTime(src.createdAt)}
+            </div>
+            <div style="font-size:0.9rem; opacity:0.9;">${preview}</div>
+          `;
+          el.contextModalBody.appendChild(item);
+        });
+
+        el.contextModal.classList.add('open');
+      }
+
       function openBackupModal() {
         closeMobileSidebar();
         el.transferStatus.className = 'transfer-status';
@@ -6212,6 +6398,7 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
                 </button>
                 <button class="action-btn copy-btn" type="button">📋 Copy</button>
                 <button class="action-btn ctx-btn" type="button" title="Inspect hidden parent chain sent to AI">🧠 Context (${ancestorCount})</button>
+                ${post.isSummary && post.summarySources?.length ? `<button class="action-btn summary-sources-btn" type="button" title="Show which posts were used for this summary">📖 Sources (${post.summarySources.length})</button>` : ''}
                 ${meta.isAI && post.parentId ? `<button class="action-btn alt-btn" type="button" title="Generate an alternate sibling reply using active provider">↻ Alt Reply</button>` : ''}
                 <button class="action-btn delete delete-btn" type="button">🗑 Delete</button>
                 ${chainUsageTotals(post.id).counted > 0 ? `<button class="action-btn details-btn" type="button" title="Token usage for this thread up to here">ℹ️ Details</button>` : ''}
@@ -6317,6 +6504,11 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
           row.querySelector('.ctx-btn').addEventListener('click', () => {
             openContextModal(post.id);
           });
+
+          const summarySourcesBtn = row.querySelector('.summary-sources-btn');
+          if (summarySourcesBtn) {
+            summarySourcesBtn.addEventListener('click', () => openSummarySourcesModal(post.id));
+          }
 
           const summarizeBtn = row.querySelector('.summarize-btn');
             if (summarizeBtn) {
@@ -6593,6 +6785,9 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
       }
 
       el.systemPromptInput.value = state.systemPrompt;
+      el.summarizeMaxDescendants.value = state.summarizeMaxDescendants;
+      el.summarizeTraversal.value = state.summarizeTraversal;
+      el.summarizeIncludeUser.checked = state.summarizeIncludeUser;
       renderProviderControls();
       applyPanelState();
       applySidebarWidth(safeStorage.get(STORAGE_KEYS.SIDEBAR_WIDTH));
@@ -6673,6 +6868,27 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
       el.customModelInput.addEventListener('input', () => {
         activeConfig().customModel = el.customModelInput.value;
         saveProviderConfigs();
+      });
+
+      function saveSummarizeSettings() {
+        safeStorage.set(STORAGE_KEYS.SUMMARIZE_SETTINGS, JSON.stringify({
+          summarizeMaxDescendants: state.summarizeMaxDescendants,
+          summarizeTraversal: state.summarizeTraversal,
+          summarizeIncludeUser: state.summarizeIncludeUser
+        }));
+      }
+
+      el.summarizeMaxDescendants.addEventListener('input', () => {
+        const v = parseInt(el.summarizeMaxDescendants.value, 10) || 0;
+        if (v >= 1) { state.summarizeMaxDescendants = v; saveSummarizeSettings(); }
+      });
+      el.summarizeTraversal.addEventListener('change', () => {
+        state.summarizeTraversal = el.summarizeTraversal.value;
+        saveSummarizeSettings();
+      });
+      el.summarizeIncludeUser.addEventListener('change', () => {
+        state.summarizeIncludeUser = el.summarizeIncludeUser.checked;
+        saveSummarizeSettings();
       });
 
       el.webSearchChkSidebar.addEventListener('change', (e) => {
