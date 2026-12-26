@@ -5560,51 +5560,66 @@ Keep it concise and note-like. No headings, no numbered sections, no boilerplate
 
         const prov = activeProvider();
         const modelId = activeModelId();
-        const startedAt = performance.now();
+        const RETRY_DELAY_MS = 2000;
         let completion = null;
+
         try {
-          const ancestors = getAncestors(postId);
-          const reply = await callActiveProvider(ancestors, modelId, controller.signal);
+          for (;;) {
+            if (controller.signal.aborted) break;
 
-          if (controller.signal.aborted || !state.posts[postId]) return;
+            const startedAt = performance.now();
+            try {
+              const ancestors = getAncestors(postId);
+              const reply = await callActiveProvider(ancestors, modelId, controller.signal);
 
-          const aiPost = {
-            id: uid(),
-            parentId: postId,
-            author: 'assistant',
-            provider: prov.id,
-            providerLabel: prov.label,
-            model: reply.model || modelId,
-            text: reply.text,
-            rawParts: reply.rawParts || null,
-            grounding: reply.grounding || null,
-            usage: reply.usage || null,
-            latencyMs: Math.round(performance.now() - startedAt),
-            searches: reply.searches || null,
-            createdAt: Date.now(),
-            childrenIds: [],
-            error: null
-          };
+              if (controller.signal.aborted || !state.posts[postId]) return;
 
-          state.posts[aiPost.id] = aiPost;
-          if (state.posts[postId]) {
-            state.posts[postId].childrenIds.push(aiPost.id);
-          }
-          saveTree();
-          // A successful reply clears stale transient errors from before
-          // this attempt (but never hides the persistent storage warning,
-          // and never errors raised during this very reply).
-          if (bannerTextAtStart &&
-              bannerTextAtStart === el.globalErrorText.textContent &&
-              !bannerTextAtStart.includes('NOT being saved')) hideGlobalError();
-          completion = { postId: aiPost.id, modelId: aiPost.model };
-        } catch (err) {
-          if (controller.signal.aborted || err?.name === 'AbortError') {
-            completion = null;
-          } else if (state.posts[postId]) {
-            state.posts[postId].error = err.message || 'Request failed';
-            saveTree();
-            completion = { postId, modelId, failed: true };
+              const aiPost = {
+                id: uid(),
+                parentId: postId,
+                author: 'assistant',
+                provider: prov.id,
+                providerLabel: prov.label,
+                model: reply.model || modelId,
+                text: reply.text,
+                rawParts: reply.rawParts || null,
+                grounding: reply.grounding || null,
+                usage: reply.usage || null,
+                latencyMs: Math.round(performance.now() - startedAt),
+                searches: reply.searches || null,
+                createdAt: Date.now(),
+                childrenIds: [],
+                error: null
+              };
+
+              state.posts[aiPost.id] = aiPost;
+              if (state.posts[postId]) {
+                state.posts[postId].childrenIds.push(aiPost.id);
+              }
+              saveTree();
+              // A successful reply clears stale transient errors from before
+              // this attempt (but never hides the persistent storage warning,
+              // and never errors raised during this very reply).
+              if (bannerTextAtStart &&
+                  bannerTextAtStart === el.globalErrorText.textContent &&
+                  !bannerTextAtStart.includes('NOT being saved')) hideGlobalError();
+              completion = { postId: aiPost.id, modelId: aiPost.model };
+              break; // success — exit retry loop
+            } catch (err) {
+              if (controller.signal.aborted || err?.name === 'AbortError') {
+                completion = null;
+                break; // user cancelled — exit retry loop
+              }
+              if (!state.posts[postId]) break;
+              // Auto-retry on provider failure: show the error, wait, then try again.
+              state.posts[postId].error = `${err.message || 'Request failed'}. Retrying in ${RETRY_DELAY_MS / 1000}s…`;
+              saveTree();
+              render();
+              await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
+              if (controller.signal.aborted) break;
+              state.posts[postId].error = null;
+              render();
+            }
           }
         } finally {
           if (state.replyControllers.get(postId) === controller) {
