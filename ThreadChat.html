@@ -1049,6 +1049,17 @@
       color: var(--accent);
     }
 
+    .action-btn.bookmark-nav-btn {
+      color: var(--bookmark);
+      background: var(--bookmark-bg);
+      font-weight: 600;
+    }
+
+    .action-btn.bookmark-nav-btn:hover {
+      background: rgba(240, 98, 146, 0.25);
+      color: var(--bookmark);
+    }
+
     .action-btn.delete:hover {
       background: rgba(244, 33, 46, 0.12);
       color: var(--danger);
@@ -6387,6 +6398,10 @@ Keep it concise and note-like. No headings, no numbered sections, no boilerplate
                 ${isFocused && hasParent ? `
                   <button class="action-btn parent-nav go-parent-btn" type="button">↑ Go to Parent</button>
                 ` : ''}
+                ${postBookmarked && state.bookmarks.filter(b => b.type === 'post' && state.posts[b.postId]).length > 1 ? `
+                  <button class="action-btn bookmark-nav-btn go-prev-bookmark-btn" type="button" title="Go to previous bookmark">↰ Prev Bookmark</button>
+                  <button class="action-btn bookmark-nav-btn go-next-bookmark-btn" type="button" title="Go to next bookmark">↱ Next Bookmark</button>
+                ` : ''}
                 <button class="action-btn reply-btn" type="button">💬 Reply</button>
 ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title="Summarize this post + all descendants as a new AI reply">✨ Summarize branch (${replyCount})</button>` : ''}
                 <button class="action-btn attach-image-btn" type="button" aria-label="Attach image" title="Attach image">📎 Attach</button>
@@ -6442,6 +6457,37 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
               state.editingId = null;
               render();
             });
+          }
+
+          // Bookmark navigation: prev / next bookmarked post
+          const bookmarkedIds = state.bookmarks
+            .filter(b => b.type === 'post' && state.posts[b.postId])
+            .map(b => b.postId);
+          if (postBookmarked && bookmarkedIds.length > 1) {
+            const goPrevBookmarkBtn = row.querySelector('.go-prev-bookmark-btn');
+            if (goPrevBookmarkBtn) {
+              goPrevBookmarkBtn.addEventListener('click', () => {
+                const idx = bookmarkedIds.indexOf(post.id);
+                if (idx > 0) {
+                  state.focusedId = bookmarkedIds[idx - 1];
+                  state.replyingToId = null;
+                  state.editingId = null;
+                  render();
+                }
+              });
+            }
+            const goNextBookmarkBtn = row.querySelector('.go-next-bookmark-btn');
+            if (goNextBookmarkBtn) {
+              goNextBookmarkBtn.addEventListener('click', () => {
+                const idx = bookmarkedIds.indexOf(post.id);
+                if (idx >= 0 && idx < bookmarkedIds.length - 1) {
+                  state.focusedId = bookmarkedIds[idx + 1];
+                  state.replyingToId = null;
+                  state.editingId = null;
+                  render();
+                }
+              });
+            }
           }
 
           const focusBtn = row.querySelector('.focus-btn');
