@@ -2187,6 +2187,7 @@
       const memoryStorage = {};
       const rootAttachments = [];
       const replyDraftAttachments = new Map();
+      const replyDrafts = new Map();
       const expandedPosts = new Set();
       let editingBookmarkFolderId = null;
       let movingBookmarkEntryId = null;
@@ -6605,6 +6606,13 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
 
           const ta = inline.querySelector('textarea');
           const previewContainer = inline.querySelector('.attachment-preview-list');
+          // Preserve any in-progress draft across re-renders (e.g. a new post
+          // finishing fetch while the user is still typing here).
+          const savedDraft = replyDrafts.get(post.id);
+          if (savedDraft !== undefined) ta.value = savedDraft;
+          ta.addEventListener('input', () => {
+            replyDrafts.set(post.id, ta.value);
+          });
           renderAttachmentPreviews(previewContainer, attachments);
           const send = () => {
             if (!ta.value.trim() && attachments.length === 0) {
@@ -6613,6 +6621,7 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
             }
             const postAttachments = attachments.slice();
             replyDraftAttachments.delete(post.id);
+            replyDrafts.delete(post.id);
             createPostAndReply(ta.value, post.id, postAttachments);
           };
           inline.querySelector('.attach-image-btn').addEventListener('click', () => {
@@ -6622,6 +6631,7 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
           inline.querySelector('.cancel-reply-btn').addEventListener('click', () => {
             state.replyingToId = null;
             replyDraftAttachments.delete(post.id);
+            replyDrafts.delete(post.id);
             render();
           });
           ta.addEventListener('keydown', (e) => {
@@ -6631,6 +6641,10 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
             }
           });
           wrapper.appendChild(inline);
+          // Restore focus (and caret at end) so typing isn't interrupted when
+          // a re-render is triggered by a new post becoming ready.
+          ta.focus();
+          try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch { /* ignore */ }
         }
 
         if (isLoading) {
@@ -6658,7 +6672,8 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
       }
 
       function renderImmediateChildren(parentPost, container) {
-        const childIds = parentPost.childrenIds.filter(id => state.posts[id]);
+        // Show latest replies first.
+        const childIds = parentPost.childrenIds.filter(id => state.posts[id]).slice().reverse();
         if (childIds.length === 0) return;
 
         if (childIds.length === 1) {
