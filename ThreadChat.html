@@ -6672,7 +6672,8 @@ ${replyCount > 0 ? `<button class="action-btn summarize-btn" type="button" title
       }
 
       function renderImmediateChildren(parentPost, container) {
-        const childIds = parentPost.childrenIds.filter(id => state.posts[id]);
+        // Show latest replies first.
+        const childIds = parentPost.childrenIds.filter(id => state.posts[id]).slice().reverse();
         if (childIds.length === 0) return;
 
         if (childIds.length === 1) {
